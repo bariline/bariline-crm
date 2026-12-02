@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bariline-crm-v45';
+const CACHE_NAME = 'bariline-crm-v46';
 const ASSETS = [
   './',
   './index.html',

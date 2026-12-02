@@ -150,7 +150,7 @@ const FIREBASE_CONFIG = {
   appId: "1:1042161550667:web:61a07d439a34c4705b94ce"
 };
 
-const APP_VERSION = "2026-11-19-report-sizes";
+const APP_VERSION = "2026-12-02-expenses-pnl";
 // ─── Password hashing — passwords are never stored in plain text ────
 async function hashPassword(accountId, pw) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("bariline-v1|" + String(accountId) + "|" + String(pw || "")));
@@ -3444,7 +3444,7 @@ const DashboardPage = ({
     value: `₪${(revenue / 1000).toFixed(1)}K`,
     sub: "תעודות משלוח · לפני מע״מ",
     color: colors.success
-  })), /*#__PURE__*/React.createElement("div", { style: { marginBottom: 20 } }, /*#__PURE__*/React.createElement(HealthCard, { workOrders, installers, setPage })), (() => {
+  })), /*#__PURE__*/React.createElement(GoalCard, { revenue, setPage }), /*#__PURE__*/React.createElement("div", { style: { marginBottom: 20 } }, /*#__PURE__*/React.createElement(HealthCard, { workOrders, installers, setPage })), (() => {
     const openSC = (serviceCalls || []).filter(sc => sc.status !== "completed");
     const urgentSC = openSC.filter(sc => sc.priority === "urgent");
     if (openSC.length === 0) return null;
@@ -7068,7 +7068,7 @@ const WorkOrdersPage = ({
       }
     }, isStandard ? "סטנדרט" : isMixedJob(wo) ? "מודולרי + צירים נקיים" : isModularJob(wo) ? "מודולרי" : "צירים נקיים"), /*#__PURE__*/React.createElement(StatusBadge, {
       status: wo.status
-    }), wo.sizesFromDelivery && wo.status !== "completed" && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#eff6ff", color: "#1d4ed8", border: "1px dashed #60a5fa" }, title: "תעודת משלוח בלי הזמנת לקוח לפניה – המידות הגיעו מהחנות" }, "📦 מידות מתעודת משלוח"), deliveryReturned(wo) && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#f1f5f9", color: "#475569", border: "1px dashed #94a3b8" }, title: "תעודת החזרה במדף – תעודת המשלוח בוטלה" }, "↩ תעודה בוטלה"), reworkOpen(wo) && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#fde7e4", color: "#b42318" } }, "🔧 זכוכית בתיקון"), measuredOutside(wo) && wo.status !== "completed" && /*#__PURE__*/React.createElement("span", {
+    }), wo.sizesFromDelivery && wo.status !== "completed" && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#eff6ff", color: "#1d4ed8", border: "1px dashed #60a5fa" }, title: "תעודת משלוח בלי הזמנת לקוח לפניה – המידות הגיעו מהחנות" }, "📦 מידות מתעודת משלוח"), deliveryReturned(wo) && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#f1f5f9", color: "#475569", border: "1px dashed #94a3b8" }, title: "תעודת החזרה במדף – תעודת המשלוח בוטלה" }, "↩ תעודה בוטלה"), wo.modularDecode && wo.modularDecode.outside && wo.status !== "completed" && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#fffbeb", color: "#b45309", border: "1px dashed #f59e0b" }, title: "הפענוח נעשה מחוץ למערכת – המלאי לא השתנה" }, "פוענח מחוץ למערכת"), reworkOpen(wo) && /*#__PURE__*/React.createElement("span", { style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#fde7e4", color: "#b42318" } }, "🔧 זכוכית בתיקון"), measuredOutside(wo) && wo.status !== "completed" && /*#__PURE__*/React.createElement("span", {
       title: "במדף יש הזמנת לקוח / הצעת מחיר, אבל המדידה לא נשמרה במערכת",
       style: { padding: "1px 7px", borderRadius: 10, fontSize: 10, fontWeight: 700, background: "#f1f5f9", color: "#475569", border: "1px dashed #94a3b8" }
     }, "📝 נמדד מחוץ למערכת")), role === "installer" && React.createElement("div", { style: { margin: "4px 0" } }, React.createElement(NearTag, { w: wo, workOrders, installerId })), /*#__PURE__*/React.createElement("div", {
@@ -10917,6 +10917,7 @@ const ModularDecodePage = ({ workOrders, setWorkOrders, installers, currentUser,
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [plans, setPlans] = useState({}); // job id → automatic calculation
+  const [outSel, setOutSel] = useState({}); // job ids ticked for "פוענח מחוץ למערכת"
   const openJob = workOrders.find(w => w.id === openId);
   const openHash = openJob ? (currentMeasurement(openJob) || {}).hash : null;
   useEffect(() => {
@@ -11128,6 +11129,37 @@ const ModularDecodePage = ({ workOrders, setWorkOrders, installers, currentUser,
     setBusy(false);
   };
 
+  // ── decoded outside the system (until the office decodes inside the CRM): the job moves on, stock is NOT touched ──
+  const canOutside = w => !mixedPreQuote(w); // decoding happens after the quote became a delivery note
+  const outIds = waiting.filter(w => outSel[w.id] && canOutside(w)).map(w => w.id);
+  const markOutside = () => {
+    if (!outIds.length) return;
+    if (!confirm(`לסמן ${outIds.length} עבודות כ"פוענח מחוץ למערכת"?\n\nהעבודות ימשיכו לשלב הבא. שום פריט לא יירד מהמלאי.`)) return;
+    const now = new Date().toISOString(), today = todayISO(), by = currentUser && currentUser.name || "מנהל";
+    setWorkOrders(prev => prev.map(x => {
+      if (!outIds.includes(x.id) || !isWaitingModular(x) || !canOutside(x)) return x;
+      return { ...x, decodeOutside: true, modularDraft: null,
+        modularDecode: { outside: true, items: [], cost: null, partial: false, at: now, by, setConfirmed: !x.measurementConfirmed },
+        measurementConfirmed: true, measurementConfirmedDate: x.measurementConfirmedDate || today,
+        activityLog: [...(x.activityLog || []), logEntry("פוענח מחוץ למערכת – ללא שינוי במלאי")] };
+    }));
+    setOutSel({});
+    setOpenId(null);
+  };
+  const undoOutside = w => {
+    if (!confirm(`לבטל את הסימון "פוענח מחוץ למערכת" של ${w.customerName}? העבודה תחזור לפענוח.`)) return;
+    setWorkOrders(prev => prev.map(x => {
+      if (x.id !== w.id) return x;
+      const dec = x.modularDecode;
+      if (!dec || !dec.outside) return x;
+      return { ...x, modularDecode: null, decodeOutside: false, glassReady: false, glassReadyDate: null, glassReadyMatched: false,
+        ...(dec.setConfirmed ? { measurementConfirmed: false, measurementConfirmedDate: null } : {}),
+        activityLog: [...(x.activityLog || []), logEntry("בוטל הסימון: פוענח מחוץ למערכת")] };
+    }));
+    setTab("waiting");
+  };
+  const outTag = h("span", { style: { padding: "1px 8px", borderRadius: 10, fontSize: 11, fontWeight: 700, background: "#fffbeb", color: "#b45309", border: "1px dashed #f59e0b", whiteSpace: "nowrap" } }, "פוענח מחוץ למערכת");
+
   // ── UI ──
   const cell = { padding: "6px 8px", borderBottom: `1px solid ${colors.border}`, fontSize: 13, textAlign: "right" };
   const head = { ...cell, fontWeight: 700, color: colors.textLight, fontSize: 12, background: "#f8fafc" };
@@ -11245,7 +11277,10 @@ const ModularDecodePage = ({ workOrders, setWorkOrders, installers, currentUser,
   const waitingCard = w => {
     const open = openId === w.id;
     const lines = linesOf(w);
-    return h(Card, { key: w.id, style: { borderRight: `4px solid ${colors.purple}`, padding: isMobile ? 14 : 18, opacity: busy && open ? 0.6 : 1 } },
+    return h(Card, { key: w.id, style: { borderRight: `4px solid ${colors.purple}`, padding: isMobile ? 14 : 18, opacity: busy && open ? 0.6 : 1, outline: outSel[w.id] && canOutside(w) ? `2px solid ${colors.warning}` : "none" } },
+      canOutside(w) && h("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, color: colors.textLight, cursor: "pointer", marginBottom: 8 } },
+        h("input", { type: "checkbox", "data-out": w.id, checked: !!outSel[w.id], onChange: e => setOutSel(prev => ({ ...prev, [w.id]: e.target.checked })), style: { width: 18, height: 18 } }),
+        "פוענח מחוץ למערכת"),
       jobHeader(w),
       measureBox(w),
       mixedNote(w),
@@ -11265,6 +11300,12 @@ const ModularDecodePage = ({ workOrders, setWorkOrders, installers, currentUser,
   const doneCard = w => {
     const dec = w.modularDecode;
     const canUndo = !w.glassReadyMatched && w.status !== "completed" && w.status !== "in-progress";
+    if (dec.outside) return h(Card, { key: w.id, style: { borderRight: `4px solid ${colors.warning}`, padding: isMobile ? 14 : 18 } },
+      jobHeader(w),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+        h("div", { style: { fontSize: 12, color: colors.textLight } }, outTag, " ", h("span", { style: { fontWeight: 700, color: w.glassReady ? colors.success : colors.purple } }, w.glassReady ? "✓ מוכן · " : "בהכנה (ממתין לזכוכית) · "),
+          "המלאי לא השתנה · ", dec.cost == null ? "ללא עלות (אפשר להזין בדוח הרווחיות)" : h("span", null, "עלות: ", h("b", null, fmtILS(dec.cost))), " · ", fmtD((dec.at || "").slice(0, 10)), dec.by ? " · " + dec.by : ""),
+        canUndo && h(Button, { size: "sm", variant: "outline", onClick: () => undoOutside(w) }, "בטל סימון")));
     return h(Card, { key: w.id, style: { borderRight: `4px solid ${colors.success}`, padding: isMobile ? 14 : 18 } },
       jobHeader(w),
       h("div", { style: { fontSize: 12, marginTop: 8 } }, dec.items.map((l, i) => h("div", { key: i }, `• ${l.name}${l.finish ? " · " + l.finish : ""} × ${fmtQty(l.qty)}`, l.unitCost != null ? h("span", { style: { color: colors.textMuted } }, ` (${fmtILS(l.unitCost)} ליח׳)`) : h("span", { style: { color: colors.warning } }, " (אין מחיר)")))),
@@ -11291,6 +11332,12 @@ const ModularDecodePage = ({ workOrders, setWorkOrders, installers, currentUser,
         h(Button, { size: "sm", onClick: addName }, "הוסף"))),
     h("div", { style: { display: "flex", gap: 8 } }, tabBtn("waiting", `ממתינים לפענוח (${waiting.length})`), tabBtn("done", `הושלמו (${done.length})`), tabBtn("prices", "מחירון")),
     tab === "prices" && h(ModularPriceEditor),
+    tab === "waiting" && waiting.some(canOutside) && h(Card, { style: { padding: isMobile ? 12 : 14, background: "#fffbeb", border: "1px solid #f59e0b" } },
+      h("div", { style: { fontWeight: 700, fontSize: 14 } }, "פענחת מחוץ למערכת?"),
+      h("div", { style: { fontSize: 12.5, color: colors.textLight, margin: "3px 0 10px" } }, "סמן את העבודות (עם תעודת משלוח) שכבר פוענחו בחוץ. הן יעברו ל\"ממתין לזכוכית · מודולרי\" והמלאי לא ישתנה. אפשר לבטל את הסימון בלשונית \"הושלמו\"."),
+      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+        h(Button, { size: "sm", variant: "outline", onClick: () => setOutSel(outIds.length === waiting.filter(canOutside).length ? {} : Object.fromEntries(waiting.filter(canOutside).map(w => [w.id, true]))) }, outIds.length === waiting.filter(canOutside).length ? "נקה בחירה" : "בחר את כל המוצגים"),
+        h(Button, { size: "sm", disabled: !outIds.length, onClick: markOutside }, `סמן כפוענח מחוץ למערכת (${outIds.length})`))),
     tab === "waiting" && (waiting.length ? waiting.map(waitingCard) : h(Card, null, h("div", { style: { textAlign: "center", color: colors.textMuted, fontSize: 14 } }, "אין עבודות שממתינות לפענוח"))),
     tab === "done" && (done.length ? done.slice(0, 50).map(doneCard) : h(Card, null, h("div", { style: { textAlign: "center", color: colors.textMuted, fontSize: 14 } }, "עדיין לא הושלמו פענוחים"))));
 };
@@ -12425,10 +12472,12 @@ function withCatalog(lines, catalog) {
 // Production cost of a custom job = the total of its saved drawings ("עלויות" in the drawing module)
 function jobProductionCost(job) {
   if (job && job.modularDecode) {
+    // decoded outside the CRM (marked only): nothing left stock here → no cost, unless the admin typed one in the profit report
+    const outsideNoCost = !!job.modularDecode.outside && job.modularDecode.cost == null;
     const clean = isMixedJob(job) && job.drawing && Array.isArray(job.drawing.items) ? job.drawing.items.filter(i => i && i.cost && !drawingItemIsModular(i)) : [];
     const cleanCost = clean.reduce((s, i) => s + (Number(i.cost.total) || 0), 0);
     const missingClean = isMixedJob(job) && !clean.length;
-    return { status: "ok", cost: (Number(job.modularDecode.cost) || 0) + cleanCost, partial: !!job.modularDecode.partial || missingClean || clean.some(i => i.cost.missing), modular: true };
+    return { status: "ok", cost: (Number(job.modularDecode.cost) || 0) + cleanCost, partial: !!job.modularDecode.partial || missingClean || clean.some(i => i.cost.missing), modular: true, outsideNoCost };
   }
   if (isModularJob(job)) return { status: "modular" };
   const items = job && job.drawing && Array.isArray(job.drawing.items) ? job.drawing.items.filter(i => i && i.cost) : [];
@@ -12613,22 +12662,13 @@ const ReportDrawing = ({ job, onSave, onClose }) => {
       h(Button, { size: "sm", variant: "outline", onClick: onClose }, Icons.x, " סגור")),
     h("iframe", { src: "drawing.html?embed=1&from=report&no=" + encodeURIComponent(job.id), title: "drawing", style: { flex: 1, border: 0, width: "100%" } })), document.body);
 };
-const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
-  const h = React.createElement;
-  const [draw, setDraw] = useState(null);
-  const saveReportDrawing = useCallback((id, items, savedAt) => {
-    if (!setWorkOrders) return;
-    setWorkOrders(prev => prev.map(w => w.id === id ? addLogPlain({ ...w, drawing: { ...(w.drawing && typeof w.drawing === "object" ? w.drawing : {}), items, savedAt } }, "שרטוט נשמר מדוח הרווחיות (חישוב עלות)") : w));
-  }, [setWorkOrders]);
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+// The data every report needs (delivery notes + what each line cost). Loaded once in ReportsPage and shared by its tabs.
+function useDeliveryData(workOrders) {
   const [costs, setCosts] = useState({});
   const [partMap, setPartMap] = useState({});
   const [stockItems, setStockItems] = useState([]);
   const [supplies, setSupplies] = useState([]);
   const [catalog, setCatalog] = useState({});
-  const [storeFilter, setStoreFilter] = useState("");
-  const [open, setOpen] = useState(null);
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const db = getDb();
     if (!db) return;
@@ -12641,21 +12681,16 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
     const u3 = db.collection("stockItems").where("kind", "==", "model").onSnapshot(s => setStockItems(s.docs.map(d => d.data())), e => console.warn("stockItems", e));
     const u4 = db.collection("storeSupplies").onSnapshot(s => setSupplies(s.docs.map(d => d.data())), e => console.warn("storeSupplies", e));
     const u5 = db.collection("_meta").doc("madafItems").onSnapshot(d => setCatalog(d.exists && d.data().items || {}), e => console.warn("madafItems", e));
-    return () => {
-      u1();
-      u2();
-      u3();
-      u4();
-      u5();
-    };
+    return () => { u1(); u2(); u3(); u4(); u5(); };
   }, []);
   const jobs = useMemo(() => workOrders.filter(w => w.madafDelivery && w.madafDelivery.no)
     .concat(supplies.filter(s => s.madafDelivery && s.madafDelivery.no).map(supplyAsJob))
     .map(j => ({ ...j, madafDelivery: { ...j.madafDelivery, lines: withCatalog(j.madafDelivery.lines, catalog) } })), [workOrders, supplies, catalog]);
-  useEffect(() => {
-    if (stockItems.length && Object.keys(partMap).length) runDeliveryStock(jobs, partMap, costs, stockItems);
-  }, [jobs, partMap, costs, stockItems]);
-  const rows = jobs.filter(w => !deliveryReturned(w) && madafDate(w.madafDelivery.date).slice(0, 7) === month && storeMatches(w, storeFilter)).map(w => {
+  return { costs, partMap, stockItems, supplies, catalog, jobs };
+}
+// One row per delivery note (all dates): price, cost, profit. The reports filter these rows.
+function buildDeliveryRows(jobs, costs, partMap, installers) {
+  return jobs.filter(w => !deliveryReturned(w)).map(w => {
     const d = w.madafDelivery;
     const c = costs[String(d.no)] || {};
     const lines = (d.lines || []).map((l, idx) => {
@@ -12680,8 +12715,32 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
     const price = Number(d.preVat) || 0;
     const inst = installers.find(i => i.id === w.installerId);
     return { job: w, d, lines, pc, price, cost, profit: price - cost, pct: price ? (price - cost) / price * 100 : 0,
-      missing, installer: inst ? inst.name : w.installerName || "" };
+      missing, installer: inst ? inst.name : w.installerName || "",
+      date: madafDate(d.date), store: jobStoreName(w), kind: w.isSupply ? "supply" : isModularJob(w) ? "modular" : w.productType === "custom" ? "custom" : "standard",
+      stockCost: known.reduce((s, l) => s + l.cost, 0), prodCost: pc && pc.status === "ok" ? pc.cost : 0, vat: (Number(d.total) || 0) - price };
   }).sort((a, b) => String(a.d.date).localeCompare(String(b.d.date)) || a.d.no - b.d.no);
+}
+const ProfitReport = ({ workOrders, installers, setWorkOrders, data, filter, range }) => {
+  const h = React.createElement;
+  const [draw, setDraw] = useState(null);
+  const saveReportDrawing = useCallback((id, items, savedAt) => {
+    if (!setWorkOrders) return;
+    setWorkOrders(prev => prev.map(w => w.id === id ? addLogPlain({ ...w, drawing: { ...(w.drawing && typeof w.drawing === "object" ? w.drawing : {}), items, savedAt } }, "שרטוט נשמר מדוח הרווחיות (חישוב עלות)") : w));
+  }, [setWorkOrders]);
+  const { costs, partMap, stockItems, jobs } = data;
+  const storeFilter = filter.stores.join(", ");
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (stockItems.length && Object.keys(partMap).length) runDeliveryStock(jobs, partMap, costs, stockItems);
+  }, [jobs, partMap, costs, stockItems]);
+  const rows = useMemo(() => buildDeliveryRows(jobs, costs, partMap, installers).filter(r => rowMatches(r, filter, range)), [jobs, costs, partMap, installers, filter, range]);
+  // a job decoded outside the system has no stock items → the admin types its cost here
+  const setOutsideCost = job => {
+    const v = prompt(`עלות הפענוח (₪, לפני מע"מ) של ${job.customerName || job.id}\nהעבודה פוענחה מחוץ למערכת, לכן היא רשומה ללא עלות. אפשר להזין כאן עלות.`, job.modularDecode && job.modularDecode.cost != null ? String(job.modularDecode.cost) : "");
+    if (v === null || v.trim() === "" || isNaN(Number(v))) return;
+    setWorkOrders(prev => prev.map(w => w.id === job.id && w.modularDecode ? addLogPlain({ ...w, modularDecode: { ...w.modularDecode, cost: round2(Number(v)), partial: false } }, "עלות פענוח הוזנה ידנית בדוח הרווחיות: " + fmtILS(Number(v))) : w));
+  };
   const tot = rows.reduce((t, r) => ({ price: t.price + r.price, cost: t.cost + r.cost, missing: t.missing + (r.missing ? 1 : 0) }), { price: 0, cost: 0, missing: 0 });
   // Profit only counts delivery notes whose costs are complete — otherwise it would look higher than it is
   const full = rows.filter(r => !r.missing);
@@ -12737,7 +12796,6 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
   };
   const print = () => {
     const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[ch]);
-    const [y, m] = month.split("-");
     const body = rows.map(r => `<tr><td>${esc(new Date(madafDate(r.d.date)).toLocaleDateString("he-IL"))}</td><td>${esc(r.d.no)}</td><td>${esc(r.job.customerName)}</td><td>${esc(r.d.store)}</td><td>${esc(r.installer)}</td>
       <td>${esc((r.d.lines || []).map(l => l.desc).join(" | "))}</td><td class="n">${esc(fmtILS(r.price))}</td><td class="n">${esc(fmtILS(r.cost))}${r.missing ? " *" : ""}</td>
       <td class="n">${r.missing ? "—" : esc(fmtILS(r.profit))}</td><td class="n">${r.price && !r.missing ? r.pct.toFixed(1) + "%" : "—"}</td></tr>`).join("");
@@ -12746,12 +12804,12 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
       alert("הדפדפן חסם את חלון ההדפסה — אפשר חלונות קופצים לאתר");
       return;
     }
-    w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>דוח רווחיות ${m}/${y}${storeFilter ? " — " + esc(storeFilter) : ""}</title><style>
+    w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>דוח רווחיות ${esc(range.label)}${storeFilter ? " — " + esc(storeFilter) : ""}</title><style>
       body{font-family:Arial,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 14px;color:#555;font-size:12px}
       .sum{display:flex;gap:24px;margin:0 0 16px;font-size:14px}.sum b{font-size:16px}
       table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:right;vertical-align:top}
       th{background:#f0f0f0}td.n{white-space:nowrap}tfoot td{font-weight:bold;background:#f7f7f7}@page{size:A4 landscape;margin:12mm}</style></head><body>
-      <h1>דוח רווחיות — ${m}/${y}${storeFilter ? " — חנות: " + esc(storeFilter) : ""}</h1><p>לפי תעודות משלוח ממדף · מחירים לפני מע"מ · הופק ${new Date().toLocaleDateString("he-IL")}</p>
+      <h1>דוח רווחיות — ${esc(range.label)}${storeFilter ? " — חנות: " + esc(storeFilter) : ""}</h1><p>לפי תעודות משלוח ממדף · מחירים לפני מע"מ · הופק ${new Date().toLocaleDateString("he-IL")}</p>
       <div class="sum"><div>תעודות משלוח: <b>${rows.length}</b></div><div>מחיר: <b>${fmtILS(tot.price)}</b></div><div>עלויות: <b>${fmtILS(tot.cost)}</b></div>
       <div>רווח: <b>${full.length ? fmtILS(totProfit) : "—"}</b></div><div>אחוז רווח: <b>${fullPrice ? totPct.toFixed(1) + "%" : "—"}</b></div></div>
       <table><thead><tr><th>תאריך</th><th>ת. משלוח</th><th>לקוח</th><th>חנות</th><th>מתקין</th><th>פריטים</th><th>מחיר</th><th>עלות</th><th>רווח</th><th>% רווח</th></tr></thead>
@@ -12770,8 +12828,7 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
       h("div", null, h("h2", { style: { margin: 0, fontSize: 22, fontWeight: 700 } }, "רווחיות לפי תעודות משלוח"),
         h("p", { style: { margin: "4px 0 0", fontSize: 13, color: colors.textLight } }, "כל תעודת משלוח ממדף נכנסת מיד — לא מחכים לסיום העבודה. מחירים לפני מע\"מ.")),
       h("div", { style: { display: "flex", gap: 8, alignItems: "center" } },
-        h(StoreFilter, { value: storeFilter, onChange: setStoreFilter }),
-        h("input", { type: "month", value: month, onChange: e => setMonth(e.target.value), style: { ...inputStyle, width: 160 } }),
+        h(Button, { variant: "outline", disabled: !rows.length, onClick: () => exportXlsx("רווחיות " + range.label + ".xlsx", [{ name: "רווחיות", rows: [["תאריך", "ת. משלוח", "לקוח", "חנות", "מתקין", "פריטים", "מחיר לפני מע\"מ", "עלות", "רווח", "% רווח", "חסרה עלות"]].concat(rows.map(r => [r.date, r.d.no, r.job.customerName, r.d.store, r.installer, (r.d.lines || []).map(l => l.desc).join(" | "), round2(r.price), round2(r.cost), r.missing ? "" : round2(r.profit), r.price && !r.missing ? round2(r.pct) : "", r.missing ? "כן" : ""])) }]) }, "⬇ אקסל"),
         h(Button, { onClick: print, disabled: !rows.length }, "🖨 הדפסה"))),
     h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 14 } },
       stat("תעודות משלוח", rows.length), stat("מחיר (לפני מע\"מ)", fmtILS(tot.price)), stat("עלויות", fmtILS(tot.cost)),
@@ -12779,7 +12836,7 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
       stat(tot.missing ? `אחוז רווח (${full.length} תעודות)` : "אחוז רווח", fullPrice ? totPct.toFixed(1) + "%" : "—", pctColor(totPct))),
     tot.missing > 0 && h("div", { style: { background: colors.warningLight || "#fff4e0", color: colors.text, padding: "8px 12px", borderRadius: 8, fontSize: 13, marginBottom: 12 } },
       `ב-${tot.missing} תעודות חסרה עלות. לחץ על השורה ובחר לכל פריט: מקלחון מהמלאי, "ייצור מיוחד" (עלות מהשרטוט — נכנסת אחרי אישור מדידה), עלות ידנית או ללא עלות. אפשר גם לסמן מראש את כל הפריטים במלאי → "פריטי מדף".`),
-    h(Card, { style: { padding: 0, overflowX: "auto" } }, rows.length === 0 ? h("div", { style: { padding: 24, textAlign: "center", color: colors.textMuted, fontSize: 13 } }, "אין תעודות משלוח בחודש הזה.") :
+    h(Card, { style: { padding: 0, overflowX: "auto" } }, rows.length === 0 ? h("div", { style: { padding: 24, textAlign: "center", color: colors.textMuted, fontSize: 13 } }, "אין תעודות משלוח בתקופה ובסינון שנבחרו.") :
       h("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 13 } },
         h("thead", null, h("tr", null, ["תאריך", "ת. משלוח", "לקוח", "חנות", "מתקין", "סטטוס", "מחיר", "עלות", "רווח", "% רווח"].map(t => h("th", { key: t, style: th }, t)))),
         h("tbody", null, rows.flatMap(r => {
@@ -12789,6 +12846,8 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
             h("td", { style: cell }, r.installer || "—"), h("td", { style: cell }, r.job.isSupply ? h(Badge, { color: colors.purple || colors.primary }, "אספקה לחנות") : r.job.glassRework ? h(Badge, { color: colors.danger }, reworkOpen(r.job) ? "🔧 זכוכית בתיקון" : "זכוכית תוקנה") : r.job.status === "completed" ? h(Badge, { color: colors.success }, "הושלם") : h(Badge, { color: colors.primary }, "פתוח")),
             h("td", { style: { ...cell, fontWeight: 600 } }, fmtILS(r.price)),
             h("td", { style: cell }, fmtILS(r.cost), r.missing ? h("span", { style: { color: colors.warning, fontWeight: 700 }, title: "חסרה עלות לחלק מהפריטים" }, " *") : null,
+              r.pc && setWorkOrders && r.job.modularDecode && r.job.modularDecode.outside && !r.pc.outsideNoCost ? h("button", { onClick: ev => { ev.stopPropagation(); setOutsideCost(r.job); }, title: "שנה את העלות שהוזנה", style: { marginRight: 6, border: "none", background: "none", color: colors.primary, fontSize: 12, cursor: "pointer" } }, "✎") :
+              r.pc && r.pc.outsideNoCost && setWorkOrders ? h("button", { onClick: ev => { ev.stopPropagation(); setOutsideCost(r.job); }, title: "העבודה פוענחה מחוץ למערכת – כרגע ללא עלות. אפשר להזין את עלות הפריטים", style: { marginRight: 6, border: `1px solid ${colors.warning}`, background: "#fff", color: "#b45309", borderRadius: 6, padding: "2px 8px", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" } }, "✏️ הזן עלות") :
               r.pc && r.pc.status !== "ok" && r.pc.status !== "modular" && !r.job.isSupply && setWorkOrders ? h("button", { onClick: ev => { ev.stopPropagation(); setDraw(r.job); }, title: "הזן את מידות המקלחון בשרטוט – העלות תחושב לפי המחירון", style: { marginRight: 6, border: `1px solid ${colors.primary}`, background: "#fff", color: colors.primary, borderRadius: 6, padding: "2px 8px", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" } }, "✏️ הזן מידות") : null),
             h("td", { style: { ...cell, fontWeight: 600, color: r.profit >= 0 ? colors.success : colors.danger } }, r.missing ? "—" : fmtILS(r.profit)),
             h("td", { style: { ...cell, fontWeight: 700, color: pctColor(r.pct) } }, r.price && !r.missing ? r.pct.toFixed(1) + "%" : "—"))];
@@ -12799,7 +12858,7 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
                 const modeOf = x => x.mode === "stock" ? x.stockItemId : x.mode === "none" ? NO_COST : x.mode === "production" ? PRODUCTION_COST : MANUAL_COST;
                 const current = l.entry ? modeOf(l.entry) : l.mapping ? modeOf(l.mapping) : l.production ? PRODUCTION_COST : "";
                 const firstProd = l.production && r.lines.find(x => x.production) === l;
-                const prodText = !l.production ? null : !firstProd ? "כלול בשורה למעלה" : r.pc.status === "ok" && r.pc.modular ? `פענוח מודולרי: ${fmtILS(r.pc.cost)}${r.pc.partial ? " (חסרים מחירים)" : ""}` : r.pc.status === "ok" ? `מהשרטוט: ${fmtILS(r.pc.cost)}${r.pc.partial ? " (חסרים מחירים במחירון)" : ""}` : r.pc.status === "modular" ? "ממתין לפענוח מודולרי" : r.pc.status === "waiting" ? "ממתין לאישור מדידה" : "אין שרטוט שמור";
+                const prodText = !l.production ? null : !firstProd ? "כלול בשורה למעלה" : r.pc.outsideNoCost ? "פוענח מחוץ למערכת — ללא עלות (אפשר להזין)" : r.pc.status === "ok" && r.pc.modular && r.job.modularDecode && r.job.modularDecode.outside ? `פוענח מחוץ למערכת (עלות ידנית): ${fmtILS(r.pc.cost)}` : r.pc.status === "ok" && r.pc.modular ? `פענוח מודולרי: ${fmtILS(r.pc.cost)}${r.pc.partial ? " (חסרים מחירים)" : ""}` : r.pc.status === "ok" ? `מהשרטוט: ${fmtILS(r.pc.cost)}${r.pc.partial ? " (חסרים מחירים במחירון)" : ""}` : r.pc.status === "modular" ? "ממתין לפענוח מודולרי" : r.pc.status === "waiting" ? "ממתין לאישור מדידה" : "אין שרטוט שמור";
                 return h("tr", { key: l.idx, style: { borderBottom: `1px solid ${colors.border}` } },
                   h("td", { style: cell }, l.desc, h("div", { style: { fontSize: 11, color: colors.textMuted } }, "פריט " + l.part,
                     l.exact ? " · מרשימת הפריטים" : l.catalogName ? " · טקסט שונה מהרשימה" : " · נכתב ידנית"),
@@ -12825,23 +12884,671 @@ const ProfitReport = ({ workOrders, installers, setWorkOrders }) => {
     draw && h(ReportDrawing, { job: workOrders.find(w => w.id === draw.id) || draw, onSave: saveReportDrawing, onClose: () => setDraw(null) }));
 };
 
-const ReportsPage = props => {
-  const [tab, setTab] = useState("profit");
-  return React.createElement("div", null, React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 8,
-      marginBottom: 14
+// ─── Reports: one filter bar for all report tabs ─────────────────────────────
+const isoOfDate = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const ymAdd = (ym, n) => { const [y, m] = ym.split("-").map(Number); return isoOfDate(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+const ymLastDay = ym => { const [y, m] = ym.split("-").map(Number); return isoOfDate(new Date(y, m, 0)); };
+const HE_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+const ymLabel = ym => HE_MONTHS[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4);
+const fmtDay = iso => iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(2, 4) : iso || "";
+const repDefaultFilter = () => ({ mode: "month", month: todayISO().slice(0, 7), from: "", to: "", stores: [], customer: "", type: "", installer: "", status: "", cmp: "prev" });
+// The dates a filter covers. month / quarter / year are built around the chosen month.
+function repRange(f) {
+  const ym = f.month || todayISO().slice(0, 7);
+  if (f.mode === "quarter") {
+    const m = Number(ym.slice(5, 7)), q = Math.floor((m - 1) / 3), start = ym.slice(0, 5) + String(q * 3 + 1).padStart(2, "0");
+    return { from: start + "-01", to: ymLastDay(ymAdd(start, 2)), label: "רבעון " + (q + 1) + " " + ym.slice(0, 4) };
+  }
+  if (f.mode === "year") return { from: ym.slice(0, 4) + "-01-01", to: ym.slice(0, 4) + "-12-31", label: "שנת " + ym.slice(0, 4) };
+  if (f.mode === "custom") {
+    const from = f.from || "2000-01-01", to = f.to || todayISO();
+    return { from, to, label: fmtDay(from) + " – " + fmtDay(to) };
+  }
+  return { from: ym + "-01", to: ymLastDay(ym), label: ymLabel(ym) };
+}
+// The period just before, same length (for "compared with the previous period")
+function repPrevRange(f) {
+  if (f.cmp === "year") { // the same period, one year earlier
+    if (f.mode !== "custom") return repRange({ ...f, month: ymAdd(f.month || todayISO().slice(0, 7), -12) });
+    const r = repRange(f), back = d => (Number(d.slice(0, 4)) - 1) + d.slice(4), from = back(r.from), to = back(r.to);
+    return { from, to, label: fmtDay(from) + " – " + fmtDay(to) };
+  }
+  if (f.mode === "custom") {
+    const r = repRange(f), a = new Date(r.from + "T12:00:00"), b = new Date(r.to + "T12:00:00"), days = Math.round((b - a) / 864e5) + 1;
+    const pt = new Date(a); pt.setDate(pt.getDate() - 1);
+    const pf = new Date(pt); pf.setDate(pf.getDate() - days + 1);
+    return { from: isoOfDate(pf), to: isoOfDate(pt), label: fmtDay(isoOfDate(pf)) + " – " + fmtDay(isoOfDate(pt)) };
+  }
+  const step = f.mode === "quarter" ? -3 : f.mode === "year" ? -12 : -1;
+  return repRange({ ...f, month: ymAdd(f.month || todayISO().slice(0, 7), step) });
+}
+const REP_KINDS = { standard: "סטנדרט (מלאי)", modular: "מודולרי", custom: "צירים נקיים / לפי מידה", supply: "אספקה לחנות" };
+const repDigits = t => String(t || "").replace(/\D/g, "");
+// Does a delivery row pass the filter? (range = dates; pass null to ignore the dates)
+function rowMatches(r, f, range) {
+  if (range && (r.date < range.from || r.date > range.to)) return false;
+  if (f.stores && f.stores.length && !f.stores.some(s => r.store.includes(normStore(s)))) return false;
+  if (f.type && r.kind !== f.type) return false;
+  if (f.installer && String(r.job.installerId || "") !== String(f.installer)) return false;
+  if (f.status && (r.job.status === "completed" ? "completed" : "open") !== f.status) return false;
+  const q = normStore(f.customer);
+  if (q) {
+    const qd = repDigits(q);
+    const hit = normStore(r.job.customerName).includes(q) || String(r.d.no).includes(q) || String(r.job.id || "").includes(q) || qd.length >= 4 && repDigits(r.job.customerPhone).includes(qd);
+    if (!hit) return false;
+  }
+  return true;
+}
+const repFilterActive = f => !!(f.stores.length || f.customer || f.type || f.installer || f.status);
+function useStoreNames() {
+  const [names, setNames] = useState([]);
+  useEffect(() => {
+    const db = getDb();
+    if (!db) return;
+    return db.collection("_meta").doc("madafStores").onSnapshot(d => {
+      const st = d.exists && d.data().stores || {};
+      setNames([...new Set(Object.values(st).map(x => normStore(x.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he")));
+    }, e => console.warn("madafStores", e));
+  }, []);
+  return names;
+}
+async function exportXlsx(fileName, sheets) {
+  try {
+    if (!window.XLSX) await loadScript(XLSX_URL);
+    const wb = window.XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    sheets.forEach(s => window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(s.rows), String(s.name).slice(0, 31)));
+    window.XLSX.writeFile(wb, fileName);
+  } catch (e) {
+    console.error("export", e);
+    alert("הייצוא לאקסל נכשל — בדוק חיבור לאינטרנט ונסה שוב");
+  }
+}
+const repChip = on => ({ padding: "6px 13px", borderRadius: 999, border: `1px solid ${on ? colors.primary : colors.border}`, background: on ? colors.primaryLight : "#fff", color: on ? "#1d4ed8" : colors.text, fontWeight: on ? 700 : 500, fontSize: 13, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" });
+const ReportFilterBar = ({ filter, setFilter, installers, range, datesOnly }) => {
+  const h = React.createElement;
+  const names = useStoreNames();
+  const [storeText, setStoreText] = useState("");
+  const set = patch => setFilter(prev => ({ ...prev, ...patch }));
+  const cur = todayISO().slice(0, 7);
+  const addStore = name => { const n = normStore(name); if (!n) return; setFilter(prev => prev.stores.includes(n) ? prev : { ...prev, stores: [...prev.stores, n] }); setStoreText(""); };
+  const lbl = { fontSize: 11.5, fontWeight: 700, color: colors.textLight, marginBottom: 3 };
+  const fld = (label, el) => h("div", { style: { flex: "1 1 170px", minWidth: 0 } }, h("div", { style: lbl }, label), el);
+  const chips = [["החודש", filter.mode === "month" && filter.month === cur, { mode: "month", month: cur }], ["חודש קודם", filter.mode === "month" && filter.month === ymAdd(cur, -1), { mode: "month", month: ymAdd(cur, -1) }],
+    ["רבעון", filter.mode === "quarter", { mode: "quarter" }], ["שנה", filter.mode === "year", { mode: "year" }], ["טווח חופשי", filter.mode === "custom", { mode: "custom", from: filter.from || range.from, to: filter.to || range.to }]];
+  return h(Card, { style: { padding: 14, marginBottom: 14 } },
+    h("div", { "data-rep": "period", style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
+      chips.map(([t, on, patch]) => h("button", { key: t, style: repChip(on), onClick: () => set(patch) }, t)),
+      filter.mode === "custom"
+        ? h("span", { style: { display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+            h("input", { type: "date", value: filter.from, onChange: e => set({ from: e.target.value }), style: { ...inputStyle, width: 150 } }), "עד",
+            h("input", { type: "date", value: filter.to, onChange: e => set({ to: e.target.value }), style: { ...inputStyle, width: 150 } }))
+        : h("span", { style: { display: "inline-flex", gap: 4, alignItems: "center" } },
+            h("button", { style: repChip(false), title: "אחורה", onClick: () => set({ month: ymAdd(filter.month, filter.mode === "quarter" ? -3 : filter.mode === "year" ? -12 : -1) }) }, "›"),
+            h("input", { type: "month", value: filter.month, onChange: e => e.target.value && set({ month: e.target.value }), style: { ...inputStyle, width: 150 } }),
+            h("button", { style: repChip(false), title: "קדימה", onClick: () => set({ month: ymAdd(filter.month, filter.mode === "quarter" ? 3 : filter.mode === "year" ? 12 : 1) }) }, "‹")),
+      h("b", { style: { fontSize: 13, marginRight: 6 } }, range.label),
+      h("span", { style: { display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12.5, color: colors.textLight, marginRight: "auto" } }, "השוואה מול",
+        h("select", { id: "rep-cmp", value: filter.cmp || "prev", onChange: e => set({ cmp: e.target.value }), style: { ...inputStyle, width: 170, padding: "6px 8px" } }, h("option", { value: "prev" }, "התקופה הקודמת"), h("option", { value: "year" }, "אותה תקופה אשתקד")))),
+    !datesOnly && h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 } },
+      fld("חנות (אפשר כמה)", h("input", { list: "rep-stores", value: storeText, placeholder: "הקלד שם חנות ולחץ Enter…", style: inputStyle,
+        onChange: e => { const v = e.target.value; if (names.includes(normStore(v))) addStore(v); else setStoreText(v); },
+        onKeyDown: e => { if (e.key === "Enter") addStore(storeText); } })),
+      fld("לקוח / טלפון / מס׳ תעודה", h("input", { value: filter.customer, placeholder: "שם, טלפון או מספר…", style: inputStyle, onChange: e => set({ customer: e.target.value }) })),
+      fld("סוג מוצר", h("select", { value: filter.type, style: inputStyle, onChange: e => set({ type: e.target.value }) }, h("option", { value: "" }, "הכל"), Object.entries(REP_KINDS).map(([k, t]) => h("option", { key: k, value: k }, t)))),
+      fld("מתקין", h("select", { value: filter.installer, style: inputStyle, onChange: e => set({ installer: e.target.value }) }, h("option", { value: "" }, "הכל"), (installers || []).map(i => h("option", { key: i.id, value: String(i.id) }, i.name)))),
+      fld("סטטוס עבודה", h("select", { id: "rep-status", value: filter.status || "", style: inputStyle, onChange: e => set({ status: e.target.value }) }, h("option", { value: "" }, "הכל"), h("option", { value: "open" }, "פתוח"), h("option", { value: "completed" }, "הושלם"))),
+      h("datalist", { id: "rep-stores" }, names.map(n => h("option", { key: n, value: n })))),
+    !datesOnly && repFilterActive(filter) && h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 10 } },
+      filter.stores.map(s => h("span", { key: s, style: { ...repChip(true), cursor: "default" } }, s, " ", h("span", { style: { cursor: "pointer" }, title: "הסר", onClick: () => set({ stores: filter.stores.filter(x => x !== s) }) }, "✕"))),
+      h("button", { style: repChip(false), onClick: () => set({ stores: [], customer: "", type: "", installer: "", status: "" }) }, "נקה סינון")));
+};
+
+// ─── Expenses (Firestore: expenses) ──────────────────────────────────────────
+// Built like the office Excel "הוצאות בריליין": five kinds per month — שוטפות, סחורה, משכורות, קבועות, פרסום.
+// ללא מע"מ = סכום מלא / 1.18, מע"מ = סכום מלא − ללא מע"מ (or no VAT at all).
+// סה"כ הוצאות = שוטפות + משכורות + קבועות + פרסום. סחורה is NOT in the total (the product cost already comes from
+// the delivery notes in the profit report) — only its VAT counts in "סה"כ מע"מ". Installers are normally paid apart from
+// the business; only when an installation is on the store's account (it is in our income) the office pays the installer
+// afterwards and types it here as "תשלום למתקין" — its own line in the profit-and-loss report, not part of סה"כ הוצאות.
+const EXP_VAT = 0.18;
+const EXP_KINDS = [["current", "שוטפות"], ["goods", "סחורה"], ["salary", "משכורות"], ["fixed", "קבועות"], ["ads", "פרסום"], ["install", "תשלום למתקינים"]];
+const EXP_OUTSIDE_TOTAL = ["goods", "install"]; // shown, but not part of "סה"כ הוצאות"
+const EXP_KIND_HE = Object.fromEntries(EXP_KINDS);
+const EXP_INSTALL_CAT = "התקנות";
+const EXP_CATS = ["רכב", "משרד", "ראיית חשבון", "משכורות", "טלפון", "שכירות", "פרסום", "סליקה", "ארנונה", "אבטחה", "לידים", "אתר", "סחורה", "זכוכיות", "צירים", "שילוח", "מכולה", EXP_INSTALL_CAT];
+const EXP_CAT_ALIAS = { "משכורת": "משכורות", "שכר": "משכורות", "טלפונים": "טלפון", "ממשרד": "משרד", "התקנה": EXP_INSTALL_CAT, "אשראי": "סליקה" };
+const normExpCat = t => { const n = normStore(t); return EXP_CAT_ALIAS[n] || n; };
+const expDefaultCat = kind => kind === "salary" ? "משכורות" : kind === "ads" ? "פרסום" : kind === "goods" ? "סחורה" : kind === "install" ? EXP_INSTALL_CAT : "";
+function expAmounts(full, vatMode, exManual) {
+  full = round2(full);
+  if (vatMode === "none") return { full, exVat: full, vat: 0 };
+  if (vatMode === "manual") { const ex = round2(exManual); return { full, exVat: ex, vat: round2(full - ex) }; }
+  const ex = round2(full / (1 + EXP_VAT));
+  return { full, exVat: ex, vat: round2(full - ex) };
+}
+// The expenses that fall inside a date range. A monthly (recurring) expense appears once in every month
+// from its first month until it was ended — never in a month that has not started yet.
+function expInstances(list, from, to) {
+  const out = [], cur = todayISO().slice(0, 7);
+  (list || []).forEach(e => {
+    if (e.recurring) {
+      let ym = e.startMonth > from.slice(0, 7) ? e.startMonth : from.slice(0, 7);
+      const end = [e.endMonth || cur, to.slice(0, 7), cur].sort()[0];
+      for (let guard = 0; ym <= end && guard < 600; guard++, ym = ymAdd(ym, 1)) {
+        const date = ym + "-01";
+        if (date >= from && date <= to) out.push({ ...e, date, month: ym, instance: true });
+      }
+    } else {
+      const date = e.date || (e.month ? e.month + "-01" : "");
+      if (date && date >= from && date <= to) out.push(e);
     }
-  }, React.createElement(Button, {
-    size: "sm",
-    variant: tab === "profit" ? "primary" : "outline",
-    onClick: () => setTab("profit")
-  }, "רווחיות"), React.createElement(Button, {
-    size: "sm",
-    variant: tab === "overview" ? "primary" : "outline",
-    onClick: () => setTab("overview")
-  }, "ביצועים")), tab === "profit" ? React.createElement(ProfitReport, props) : React.createElement(ReportsOverview, props));
+  });
+  return out;
+}
+function expTotals(inst) {
+  const zero = () => ({ full: 0, exVat: 0, vat: 0, n: 0 });
+  const byKind = Object.fromEntries(EXP_KINDS.map(([k]) => [k, zero()]));
+  const total = zero(), byCat = {};
+  let vat = 0, installs = 0;
+  inst.forEach(e => {
+    const k = byKind[e.kind] ? e.kind : "current", full = Number(e.full) || 0, ex = Number(e.exVat) || 0, v = Number(e.vat) || 0;
+    byKind[k].full += full; byKind[k].exVat += ex; byKind[k].vat += v; byKind[k].n++;
+    vat += v;
+    if (k === "install") { installs += ex; return; }
+    if (k === "goods") return;
+    total.full += full; total.exVat += ex; total.n++;
+    const c = normExpCat(e.category) || (k === "salary" ? "משכורות" : k === "ads" ? "פרסום" : "ללא קטגוריה");
+    byCat[c] = (byCat[c] || 0) + ex;
+  });
+  return { byKind, total, vat, installs, byCat, cats: Object.entries(byCat).sort((a, b) => b[1] - a[1]) };
+}
+function useExpenses() {
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const db = getDb();
+    if (!db) { setList([]); return; }
+    return db.collection("expenses").onSnapshot(s => { setList(s.docs.map(d => ({ ...d.data(), id: d.id }))); setErr(""); },
+      e => { console.warn("expenses", e); setErr(String(e && e.code || e) === "permission-denied" ? "אין הרשאה לאוסף ההוצאות ב‑Firestore (צריך להוסיף expenses לכללי האבטחה)" : "טעינת ההוצאות נכשלה — בדוק חיבור"); setList([]); });
+  }, []);
+  return { list: list || [], loading: list === null, err };
+}
+const expNewId = () => "exp-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+const expBlankForm = month => ({ id: "", kind: "current", date: month === todayISO().slice(0, 7) ? todayISO() : month + "-01", vendor: "", category: "", full: "", vatMode: "incl", exManual: "", parts: 1, note: "", photo: "" });
+const ExpensesPage = ({ currentUser }) => {
+  const h = React.createElement;
+  const isMobile = useIsMobile();
+  const { list, loading, err } = useExpenses();
+  const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const [form, setForm] = useState(() => expBlankForm(todayISO().slice(0, 7)));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [photoView, setPhotoView] = useState("");
+  const [openCat, setOpenCat] = useState("");
+  const fileRef = useRef(null);
+  const inst = useMemo(() => expInstances(list, month + "-01", ymLastDay(month)), [list, month]);
+  const tot = useMemo(() => expTotals(inst), [inst]);
+  const cats = useMemo(() => [...new Set(EXP_CATS.concat(list.map(e => normExpCat(e.category)).filter(Boolean)))], [list]);
+  const vendors = useMemo(() => [...new Set(list.map(e => normStore(e.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he")), [list]);
+  const setF = patch => setForm(prev => ({ ...prev, ...patch }));
+  const isSalary = form.kind === "salary", isFixed = form.kind === "fixed", isInstall = form.kind === "install";
+  const vatMode = isSalary ? "none" : form.vatMode;
+  const parts = isFixed || form.id ? 1 : Math.max(1, Number(form.parts) || 1);
+  const fullNum = Number(String(form.full).replace(/,/g, ""));
+  const amt = expAmounts((fullNum || 0) / parts, vatMode, (Number(form.exManual) || 0) / parts);
+  const changeMonth = m => { if (!m) return; setMonth(m); if (!form.id) setForm(expBlankForm(m)); setOpenCat(""); };
+  const fail = e => { console.error("expenses", e); setMsg(String(e && e.code || e).includes("permission") ? "❌ אין הרשאה לשמור הוצאות (כללי האבטחה של Firestore)" : "❌ השמירה נכשלה — בדוק חיבור ונסה שוב"); };
+  const save = async () => {
+    setMsg("");
+    if (!(fullNum > 0)) return setMsg("❌ חסר סכום");
+    if (!normStore(form.vendor)) return setMsg(isSalary ? "❌ חסר שם העובד" : isInstall ? "❌ חסר שם המתקין" : "❌ חסר שם בית העסק");
+    if (vatMode === "manual" && !(Number(form.exManual) > 0 && Number(form.exManual) <= fullNum)) return setMsg("❌ הסכום ללא מע\"מ צריך להיות בין 0 לסכום המלא");
+    if (!form.date) return setMsg("❌ חסר תאריך");
+    const db = getDb();
+    if (!db) return setMsg("❌ אין חיבור למסד הנתונים");
+    setBusy(true);
+    try {
+      const now = new Date().toISOString(), by = currentUser && currentUser.name || "מנהל";
+      const base = { kind: form.kind, vendor: normStore(form.vendor), category: normExpCat(form.category) || expDefaultCat(form.kind), vatMode, note: form.note || "", photo: form.photo || "", updatedAt: now, by };
+      if (form.id) {
+        const old = list.find(e => e.id === form.id) || {};
+        await db.collection("expenses").doc(form.id).set({ ...base, ...amt, ...(old.recurring ? { recurring: true, startMonth: old.startMonth } : { date: form.date, month: form.date.slice(0, 7) }) }, { merge: true });
+      } else if (isFixed) {
+        const id = expNewId();
+        await db.collection("expenses").doc(id).set({ id, ...base, ...amt, recurring: true, startMonth: form.date.slice(0, 7), endMonth: null, createdAt: now });
+      } else {
+        const groupId = parts > 1 ? expNewId() : "", day = Math.min(Number(form.date.slice(8, 10)) || 1, 28);
+        const batch = db.batch();
+        for (let i = 0; i < parts; i++) {
+          const id = expNewId() + i, ym = ymAdd(form.date.slice(0, 7), i);
+          batch.set(db.collection("expenses").doc(id), { id, ...base, ...amt, date: i ? ym + "-" + String(day).padStart(2, "0") : form.date, month: ym, createdAt: now, ...(parts > 1 ? { part: (i + 1) + "/" + parts, groupId } : {}) });
+        }
+        await batch.commit();
+      }
+      setMsg(form.id ? "✅ ההוצאה עודכנה" : parts > 1 ? `✅ נשמרו ${parts} תשלומים (אחד בכל חודש)` : "✅ ההוצאה נשמרה");
+      setForm({ ...expBlankForm(month), kind: form.kind, date: form.id ? expBlankForm(month).date : form.date });
+    } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const edit = e => { setMsg(""); setForm({ id: e.id, kind: e.kind, date: e.recurring ? e.startMonth + "-01" : e.date, vendor: e.vendor || "", category: e.category || "", full: String(e.full), vatMode: e.vatMode || (Number(e.vat) ? "manual" : "none"), exManual: String(e.exVat), parts: 1, note: e.note || "", photo: e.photo || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const remove = async e => {
+    if (!confirm(e.recurring ? `למחוק את ההוצאה הקבועה "${e.vendor}" מכל החודשים?\n(כדי להפסיק אותה רק מעכשיו – לחץ "סיים" במקום)` : `למחוק את ההוצאה "${e.vendor}" (${fmtILS(e.full)})?`)) return;
+    try { await getDb().collection("expenses").doc(e.id).delete(); if (form.id === e.id) setForm(expBlankForm(month)); setMsg("✅ נמחק"); } catch (x) { fail(x); }
+  };
+  const endRecurring = async e => {
+    if (!confirm(`לסיים את ההוצאה הקבועה "${e.vendor}"?\nהיא תישאר עד ${ymLabel(ymAdd(month, -1))} ולא תופיע מ${ymLabel(month)} והלאה.`)) return;
+    try {
+      if (ymAdd(month, -1) < e.startMonth) await getDb().collection("expenses").doc(e.id).delete();
+      else await getDb().collection("expenses").doc(e.id).set({ endMonth: ymAdd(month, -1), updatedAt: new Date().toISOString() }, { merge: true });
+      setMsg("✅ ההוצאה הקבועה הסתיימה");
+    } catch (x) { fail(x); }
+  };
+  const copySalaries = async () => {
+    const prev = list.filter(e => e.kind === "salary" && !e.recurring && e.month === ymAdd(month, -1));
+    if (!prev.length) return alert("אין משכורות ב" + ymLabel(ymAdd(month, -1)));
+    if (!confirm(`להעתיק ${prev.length} משכורות מ${ymLabel(ymAdd(month, -1))} ל${ymLabel(month)}? אפשר לתקן אחר כך כל סכום.`)) return;
+    setBusy(true);
+    try {
+      const db = getDb(), batch = db.batch(), now = new Date().toISOString();
+      prev.forEach((e, i) => { const id = expNewId() + i; batch.set(db.collection("expenses").doc(id), { id, kind: "salary", vendor: e.vendor, category: "משכורות", vatMode: "none", full: e.full, exVat: e.full, vat: 0, note: "", photo: "", date: month + "-01", month, createdAt: now, by: currentUser && currentUser.name || "מנהל" }); });
+      await batch.commit();
+      setMsg("✅ המשכורות הועתקו");
+    } catch (x) { fail(x); }
+    setBusy(false);
+  };
+  const onPhoto = ev => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = async () => { try { setF({ photo: await compressImage(rd.result, 900, 0.55) }); } catch (e) { setMsg("❌ טעינת התמונה נכשלה"); } };
+    rd.readAsDataURL(f);
+    ev.target.value = "";
+  };
+  const doExport = () => exportXlsx("הוצאות " + ymLabel(month) + ".xlsx", [
+    { name: "הוצאות", rows: [["סוג", "תאריך", "בית עסק / עובד", "מהות הוצאה", "סכום מלא", "ללא מע\"מ", "מע\"מ", "תשלום", "הערה"]].concat(inst.slice().sort((a, b) => EXP_KINDS.findIndex(k => k[0] === a.kind) - EXP_KINDS.findIndex(k => k[0] === b.kind) || String(a.date).localeCompare(String(b.date))).map(e => [EXP_KIND_HE[e.kind], e.date, e.vendor, normExpCat(e.category), round2(e.full), round2(e.exVat), round2(e.vat), e.recurring ? "קבועה" : e.part || "", e.note || ""])) },
+    { name: "סיכום", rows: [["סוג", "סכום מלא", "ללא מע\"מ"]].concat(EXP_KINDS.filter(([k]) => !EXP_OUTSIDE_TOTAL.includes(k)).map(([k, t]) => [t, round2(tot.byKind[k].full), round2(tot.byKind[k].exVat)]), [["סה\"כ הוצאות", round2(tot.total.full), round2(tot.total.exVat)], ["סה\"כ מע\"מ", round2(tot.vat), ""], ["סחורה (לא בסה\"כ)", round2(tot.byKind.goods.full), round2(tot.byKind.goods.exVat)], ["תשלום למתקינים (לא בסה\"כ)", round2(tot.byKind.install.full), round2(tot.byKind.install.exVat)], [], ["מהות הוצאה", "ללא מע\"מ"]], tot.cats.map(([c, v]) => [c, round2(v)])) }]);
+  const cell = { padding: "7px 8px", textAlign: "right", borderBottom: `1px solid ${colors.border}`, fontSize: 13 };
+  const num = { ...cell, textAlign: "left", direction: "ltr", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const th = { ...cell, fontWeight: 700, color: colors.textLight, fontSize: 12, background: colors.bg, whiteSpace: "nowrap" };
+  const lbl = { fontSize: 11.5, fontWeight: 700, color: colors.textLight, marginBottom: 3 };
+  const fld = (label, el, w) => h("div", { style: { flex: `1 1 ${w || 150}px`, minWidth: 0 } }, h("div", { style: lbl }, label), el);
+  const stat = (label, value, sub, color) => h(Card, { style: { padding: 12, flex: "1 1 150px" } }, h("div", { style: { fontSize: 12, color: colors.textLight } }, label), h("div", { style: { fontSize: 20, fontWeight: 700, color: color || colors.text } }, value), sub ? h("div", { style: { fontSize: 11.5, color: colors.textMuted } }, sub) : null);
+  const linkBtn = (t, fn, color) => h("button", { onClick: fn, style: { background: "none", border: "none", color: color || colors.primary, cursor: "pointer", fontSize: 12.5, fontFamily: "inherit", padding: "0 4px", textDecoration: "underline" } }, t);
+  const kindTable = ([k, title]) => {
+    const rows = inst.filter(e => (e.kind || "current") === k).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.vendor).localeCompare(String(b.vendor), "he"));
+    const t = tot.byKind[k];
+    return h("div", { key: k, "data-exp-kind": k, style: { minWidth: 0 } }, h(Card, { style: { padding: 0, overflowX: "auto" } },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 12px", flexWrap: "wrap" } },
+        h("b", { style: { fontSize: 14 } }, k === "install" ? title : "הוצאות " + title, " ", h("span", { style: { color: colors.textMuted, fontWeight: 400, fontSize: 12 } }, k === "goods" ? "· לא נכנס לסה\"כ ההוצאות (עלות המוצר מגיעה מתעודות המשלוח)" : k === "install" ? "· רק כשההתקנה על חשבון החנות ואנחנו משלמים למתקין. שורה נפרדת ברווח והפסד" : k === "fixed" ? "· חוזרות לבד כל חודש" : "")),
+        h("span", { style: { display: "inline-flex", gap: 8, alignItems: "center" } },
+          k === "salary" && !rows.length && h(Button, { size: "sm", variant: "outline", disabled: busy, onClick: copySalaries }, "העתק משכורות מחודש קודם"),
+          h(Button, { size: "sm", variant: "outline", onClick: () => { setForm({ ...expBlankForm(month), kind: k }); setMsg(""); window.scrollTo({ top: 0, behavior: "smooth" }); } }, "+ הוסף"))),
+      rows.length === 0 ? h("div", { style: { padding: "4px 12px 14px", fontSize: 12.5, color: colors.textMuted } }, (k === "install" ? "אין תשלומים למתקינים ב" : "אין הוצאות " + title + " ב") + ymLabel(month) + ".") :
+      h("table", { style: { width: "100%", borderCollapse: "collapse" } },
+        h("thead", null, h("tr", null, [k === "salary" ? "עובד" : k === "install" ? "מתקין" : "בית עסק", k === "fixed" ? "מתחילת" : "תאריך", "מהות הוצאה", "סכום מלא", "ללא מע\"מ", "מע\"מ", ""].map((t2, i) => h("th", { key: i, style: i >= 3 && i <= 5 ? { ...th, textAlign: "left" } : th }, t2)))),
+        h("tbody", null, rows.map(e => h("tr", { key: e.id, style: { background: form.id === e.id ? colors.primaryLight : "transparent" } },
+          h("td", { style: { ...cell, fontWeight: 600 } }, e.vendor, e.part ? h(Badge, { color: colors.purple }, " תשלום " + e.part) : null, e.note ? h("div", { style: { fontSize: 11.5, color: colors.textMuted, fontWeight: 400 } }, e.note) : null),
+          h("td", { style: { ...cell, whiteSpace: "nowrap" } }, e.recurring ? ymLabel(e.startMonth) : fmtDay(e.date)),
+          h("td", { style: cell }, normExpCat(e.category) || "—"),
+          h("td", { style: num }, fmtILS(e.full)), h("td", { style: num }, fmtILS(e.exVat)), h("td", { style: num }, fmtILS(e.vat)),
+          h("td", { style: { ...cell, whiteSpace: "nowrap" } }, e.photo ? linkBtn("📎", () => setPhotoView(e.photo)) : null, linkBtn("ערוך", () => edit(list.find(x => x.id === e.id) || e)), e.recurring ? linkBtn("סיים", () => endRecurring(e), colors.warning) : null, linkBtn("מחק", () => remove(e), colors.danger))))),
+        h("tfoot", null, h("tr", { style: { fontWeight: 700, background: colors.bg } }, h("td", { colSpan: 3, style: cell }, "סה\"כ " + title), h("td", { style: num }, fmtILS(t.full)), h("td", { style: num }, fmtILS(t.exVat)), h("td", { style: num }, fmtILS(t.vat)), h("td", { style: cell }))))));
+  };
+  return h("div", { style: { display: "flex", flexDirection: "column", gap: 14 } },
+    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" } },
+      h("div", null, h("h2", { style: { margin: 0, fontSize: isMobile ? 20 : 24 } }, "הוצאות"),
+        h("div", { style: { fontSize: 13, color: colors.textMuted, marginTop: 4 } }, "כמו באקסל: שוטפות, סחורה, משכורות, קבועות ופרסום. ההוצאות נכנסות לבד לדוח רווח והפסד.")),
+      h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
+        h("button", { style: repChip(false), onClick: () => changeMonth(ymAdd(month, -1)) }, "›"),
+        h("input", { type: "month", value: month, onChange: e => changeMonth(e.target.value), style: { ...inputStyle, width: 160 } }),
+        h("button", { style: repChip(false), onClick: () => changeMonth(ymAdd(month, 1)) }, "‹"),
+        h(Button, { variant: "outline", disabled: !inst.length, onClick: doExport }, "⬇ אקסל"))),
+    err && h("div", { style: { background: colors.dangerLight, color: "#b42318", padding: "10px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600 } }, err),
+    h(Card, { style: { padding: isMobile ? 14 : 16, border: form.id ? `2px solid ${colors.primary}` : `1px solid ${colors.border}` } },
+      h("div", { style: { fontWeight: 700, fontSize: 14, marginBottom: 10 } }, form.id ? "עריכת הוצאה" : "הוספת הוצאה"),
+      h("div", { "data-exp": "kinds", style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 } }, EXP_KINDS.map(([k, t]) => h("button", { key: k, disabled: !!form.id, style: { ...repChip(form.kind === k), opacity: form.id && form.kind !== k ? 0.4 : 1 }, onClick: () => setF({ kind: k }) }, k === "fixed" ? "קבועה (כל חודש)" : k === "salary" ? "משכורת" : k === "current" ? "שוטפת" : k === "install" ? "תשלום למתקין" : t))),
+      h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } },
+        fld(isFixed ? "מתחילה בחודש של" : "תאריך", h("input", { id: "exp-date", type: "date", value: form.date, disabled: !!(form.id && isFixed), onChange: e => setF({ date: e.target.value }), style: inputStyle })),
+        fld(isSalary ? "עובד" : isInstall ? "מתקין" : "בית עסק", h("input", { id: "exp-vendor", list: "exp-vendors", value: form.vendor, onChange: e => setF({ vendor: e.target.value }), style: inputStyle }), 180),
+        !isSalary && fld("מהות הוצאה", h("input", { id: "exp-cat", list: "exp-cats", value: form.category, placeholder: expDefaultCat(form.kind) || "בחר או הקלד חדשה", onChange: e => setF({ category: e.target.value }), style: inputStyle }), 170),
+        fld(isFixed ? "סכום מלא לחודש (₪)" : "סכום מלא (₪)", h("input", { id: "exp-full", inputMode: "decimal", value: form.full, onChange: e => setF({ full: e.target.value }), style: inputStyle }), 130),
+        !isSalary && fld("מע\"מ", h("select", { id: "exp-vat", value: form.vatMode, onChange: e => setF({ vatMode: e.target.value }), style: inputStyle }, h("option", { value: "incl" }, "כולל מע\"מ " + Math.round(EXP_VAT * 100) + "%"), h("option", { value: "none" }, "בלי מע\"מ"), h("option", { value: "manual" }, "אזין ללא מע\"מ ידנית")), 150),
+        vatMode === "manual" && fld("סכום ללא מע\"מ (₪)", h("input", { id: "exp-ex", inputMode: "decimal", value: form.exManual, onChange: e => setF({ exManual: e.target.value }), style: inputStyle }), 130),
+        !isFixed && !isSalary && !form.id && fld("פריסה לחודשים", h("select", { id: "exp-parts", value: form.parts, onChange: e => setF({ parts: Number(e.target.value) }), style: inputStyle }, [1, 2, 3, 4, 6, 12].map(n => h("option", { key: n, value: n }, n === 1 ? "בלי פריסה" : n + " חודשים"))), 130),
+        fld("הערה", h("input", { id: "exp-note", value: form.note, onChange: e => setF({ note: e.target.value }), style: inputStyle }), 200)),
+      h("div", { id: "exp-calc", style: { marginTop: 10, padding: "8px 12px", background: colors.bg, borderRadius: 8, fontSize: 13, fontVariantNumeric: "tabular-nums" } },
+        parts > 1 ? `כל חודש (${parts} חודשים): ` : isFixed ? "כל חודש: " : "", "סכום מלא ", h("b", null, fmtILS(amt.full)), " · ללא מע\"מ ", h("b", null, fmtILS(amt.exVat)), " · מע\"מ ", h("b", null, fmtILS(amt.vat)),
+        form.kind === "goods" ? h("span", { style: { color: colors.textLight } }, " · סחורה: לא נכנסת לסה\"כ ההוצאות") : isInstall ? h("span", { style: { color: colors.textLight } }, " · תשלום למתקין: שורה נפרדת ברווח והפסד") : null),
+      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12, alignItems: "center" } },
+        h(Button, { disabled: busy, onClick: save }, form.id ? "שמור שינויים" : "שמור הוצאה"),
+        h(Button, { variant: "outline", onClick: () => fileRef.current && fileRef.current.click() }, form.photo ? "📷 החלף חשבונית" : "📷 צרף חשבונית"),
+        form.photo && linkBtn("הצג", () => setPhotoView(form.photo)), form.photo && linkBtn("הסר", () => setF({ photo: "" }), colors.danger),
+        form.id && h(Button, { variant: "ghost", onClick: () => { setForm(expBlankForm(month)); setMsg(""); } }, "בטל עריכה"),
+        h("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onPhoto, style: { display: "none" } }),
+        msg && h("span", { id: "exp-msg", style: { fontSize: 13, fontWeight: 600, color: msg.startsWith("❌") ? colors.danger : colors.successDark } }, msg)),
+      h("datalist", { id: "exp-cats" }, cats.map(c => h("option", { key: c, value: c }))),
+      h("datalist", { id: "exp-vendors" }, vendors.map(c => h("option", { key: c, value: c })))),
+    h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } },
+      stat("סה\"כ הוצאות · ללא מע\"מ", fmtILS(tot.total.exVat), ymLabel(month) + " · " + tot.total.n + " שורות"),
+      stat("סה\"כ הוצאות · סכום מלא", fmtILS(tot.total.full)),
+      stat("סה\"כ מע\"מ ששולם", fmtILS(tot.vat), "כולל המע\"מ של הסחורה"),
+      stat("סחורה (לא בסה\"כ)", fmtILS(tot.byKind.goods.exVat), tot.installs ? "תשלומים למתקינים: " + fmtILS(tot.installs) : "ללא מע\"מ")),
+    loading ? h(Card, null, h("div", { style: { textAlign: "center", color: colors.textMuted } }, "טוען…")) :
+    h("div", { style: { display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 14, alignItems: "start" } },
+      h("div", { style: { display: "flex", flexDirection: "column", gap: 14, minWidth: 0 } }, EXP_KINDS.map(kindTable)),
+      h("div", { style: { display: "flex", flexDirection: "column", gap: 14, minWidth: 0 } },
+        h(Card, { style: { padding: 0, overflowX: "auto" } },
+          h("div", { style: { padding: "10px 12px", fontWeight: 700, fontSize: 14 } }, "סיכום " + ymLabel(month)),
+          h("table", { id: "exp-summary", style: { width: "100%", borderCollapse: "collapse" } },
+            h("thead", null, h("tr", null, h("th", { style: th }, "סוג"), h("th", { style: { ...th, textAlign: "left" } }, "סכום מלא"), h("th", { style: { ...th, textAlign: "left" } }, "ללא מע\"מ"))),
+            h("tbody", null, EXP_KINDS.filter(([k]) => !EXP_OUTSIDE_TOTAL.includes(k)).map(([k, t]) => h("tr", { key: k }, h("td", { style: cell }, t), h("td", { style: num }, fmtILS(tot.byKind[k].full)), h("td", { style: num }, fmtILS(tot.byKind[k].exVat)))),
+              h("tr", { style: { fontWeight: 800, background: colors.bg } }, h("td", { style: cell }, "סה\"כ הוצאות"), h("td", { style: num }, fmtILS(tot.total.full)), h("td", { style: num }, fmtILS(tot.total.exVat))),
+              h("tr", null, h("td", { style: cell }, "סה\"כ מע\"מ"), h("td", { style: num }, fmtILS(tot.vat)), h("td", { style: num })),
+              h("tr", { style: { color: colors.textLight } }, h("td", { style: cell }, "סחורה (לא בסה\"כ)"), h("td", { style: num }, fmtILS(tot.byKind.goods.full)), h("td", { style: num }, fmtILS(tot.byKind.goods.exVat))),
+              h("tr", { style: { color: colors.textLight } }, h("td", { style: cell }, "תשלום למתקינים (לא בסה\"כ)"), h("td", { style: num }, fmtILS(tot.byKind.install.full)), h("td", { style: num }, fmtILS(tot.byKind.install.exVat)))))),
+        h(Card, { style: { padding: 0, overflowX: "auto" } },
+          h("div", { style: { padding: "10px 12px", fontWeight: 700, fontSize: 14 } }, "לפי מהות ההוצאה · ללא מע\"מ"),
+          tot.cats.length === 0 ? h("div", { style: { padding: "0 12px 14px", fontSize: 12.5, color: colors.textMuted } }, "אין עדיין הוצאות בחודש הזה.") :
+          h("table", { id: "exp-cats-table", style: { width: "100%", borderCollapse: "collapse" } }, h("tbody", null, tot.cats.flatMap(([c, v]) => {
+            const out = [h("tr", { key: c, style: { cursor: "pointer" }, onClick: () => setOpenCat(openCat === c ? "" : c) }, h("td", { style: { ...cell, fontWeight: 600 } }, (openCat === c ? "▾ " : "▸ ") + c), h("td", { style: num }, fmtILS(v)), h("td", { style: { ...num, color: colors.textMuted } }, tot.total.exVat ? Math.round(v / tot.total.exVat * 100) + "%" : ""))];
+            if (openCat === c) inst.filter(e => !EXP_OUTSIDE_TOTAL.includes(e.kind) && (normExpCat(e.category) || (e.kind === "salary" ? "משכורות" : e.kind === "ads" ? "פרסום" : "ללא קטגוריה")) === c).forEach(e => out.push(h("tr", { key: c + e.id, style: { background: colors.bg } }, h("td", { style: { ...cell, paddingRight: 24, fontSize: 12.5 } }, e.vendor), h("td", { style: { ...num, fontSize: 12.5 } }, fmtILS(e.exVat)), h("td", { style: num }))));
+            return out;
+          })))))),
+    photoView && ReactDOM.createPortal(h("div", { onClick: () => setPhotoView(""), style: { position: "fixed", inset: 0, zIndex: 3000, background: "rgba(15,23,42,.85)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, h("img", { src: photoView, alt: "חשבונית", style: { maxWidth: "100%", maxHeight: "100%", borderRadius: 8, background: "#fff" } })), document.body));
+};
+
+// Dashboard: this month's sales against the monthly goal (the goal is set in דוחות → רווח והפסד)
+const GoalCard = ({ revenue, setPage }) => {
+  const h = React.createElement;
+  const [goal, setGoal] = useState(0);
+  useEffect(() => {
+    const db = getDb();
+    if (!db) return;
+    return db.collection("_meta").doc("reportSettings").onSnapshot(d => setGoal(d.exists && Number(d.data().goalRevenue) || 0), () => {});
+  }, []);
+  if (!(goal > 0)) return null;
+  const pct = Math.round(revenue / goal * 100), day = new Date().getDate(), days = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  return h("div", { id: "goal-card", style: { marginBottom: 20 } }, h(Card, { style: { padding: 14, cursor: "pointer" }, onClick: () => setPage && setPage("reports") },
+    h("div", { style: { display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 13.5, marginBottom: 6 } }, h("b", null, "🎯 יעד מכירות החודש"), h("span", null, fmtILS(revenue), " מתוך ", fmtILS(goal), " · ", h("b", { style: { color: pct >= 100 ? colors.successDark : colors.text } }, pct + "%"))),
+    h("div", { style: { height: 12, borderRadius: 6, background: colors.bg, overflow: "hidden", position: "relative" } },
+      h("div", { style: { height: "100%", width: Math.max(0, Math.min(100, pct)) + "%", background: pct >= 100 ? colors.success : colors.primary, borderRadius: 6 } }),
+      h("div", { title: "איפה צריך להיות היום", style: { position: "absolute", top: 0, bottom: 0, right: day / days * 100 + "%", width: 2, background: colors.text, opacity: 0.45 } })),
+    h("div", { style: { fontSize: 11.5, color: colors.textMuted, marginTop: 5 } }, `עבר ${Math.round(day / days * 100)}% מהחודש (הקו האפור). לפני מע"מ, לפי תעודות משלוח.`)));
+};
+// ─── Profit and loss (delivery notes + expenses) ─────────────────────────────
+// הכנסות (delivery notes before VAT) − עלות מוצרים (stock + production) − תשלום למתקינים = רווח גולמי; − הוצאות = רווח נקי
+function pnlOf(allRows, expList, range, filter) {
+  const rs = allRows.filter(r => rowMatches(r, filter, range));
+  const sum = k => rs.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const t = expTotals(expInstances(expList, range.from, range.to));
+  const revenue = sum("price"), stockCost = sum("stockCost"), prodCost = sum("prodCost");
+  const gross = revenue - stockCost - prodCost - t.installs;
+  const net = gross - t.total.exVat;
+  return { n: rs.length, revenue, stockCost, prodCost, installs: t.installs, gross, expenses: t.total.exVat, cats: t.cats, net, missing: rs.filter(r => r.missing).length, vatSales: sum("vat"), vatExp: t.vat,
+    grossPct: revenue ? gross / revenue * 100 : 0, netPct: revenue ? net / revenue * 100 : 0 };
+}
+const pctChange = (now, before) => before ? (now - before) / Math.abs(before) * 100 : null;
+const PnlReport = ({ allRows, expenses, filter, range, prevRange, goExpenses }) => {
+  const h = React.createElement;
+  const isMobile = useIsMobile();
+  const [goals, setGoals] = useState({});
+  useEffect(() => {
+    const db = getDb();
+    if (!db) return;
+    return db.collection("_meta").doc("reportSettings").onSnapshot(d => setGoals(d.exists ? d.data() : {}), e => console.warn("reportSettings", e));
+  }, []);
+  const cur = useMemo(() => pnlOf(allRows, expenses.list, range, filter), [allRows, expenses.list, range, filter]);
+  const prev = useMemo(() => pnlOf(allRows, expenses.list, prevRange, filter), [allRows, expenses.list, prevRange, filter]);
+  const months = useMemo(() => {
+    const last = [range.to.slice(0, 7), todayISO().slice(0, 7)].sort()[0];
+    return Array.from({ length: 6 }, (_, i) => ymAdd(last, i - 5)).map(ym => ({ ym, p: pnlOf(allRows, expenses.list, { from: ym + "-01", to: ymLastDay(ym) }, filter) }));
+  }, [allRows, expenses.list, range, filter]);
+  const catNames = [...new Set(cur.cats.map(c => c[0]).concat(prev.cats.map(c => c[0])))];
+  const catVal = (p, c) => (p.cats.find(x => x[0] === c) || [0, 0])[1];
+  catNames.sort((a, b) => catVal(cur, b) - catVal(cur, a) || catVal(prev, b) - catVal(prev, a));
+  const lines = [
+    { t: "הכנסות (תעודות משלוח, לפני מע\"מ)", k: "revenue", sub: true, good: 1 },
+    { t: "עלות מוצרים מהמלאי", k: "stockCost", neg: true },
+    { t: "עלות ייצור (שרטוט ופענוח)", k: "prodCost", neg: true },
+    { t: "תשלום למתקינים (התקנה על חשבון חנות)", k: "installs", neg: true },
+    { t: "רווח גולמי", k: "gross", sub: true, good: 1, pct: "grossPct" },
+    ...catNames.map(c => ({ t: c, cat: c, neg: true })),
+    { t: "סה\"כ הוצאות", k: "expenses", sub: true, neg: true, good: -1 },
+    { t: "רווח נקי", k: "net", total: true, good: 1, pct: "netPct" }];
+  const val = (p, l) => l.cat ? catVal(p, l.cat) : p[l.k];
+  const shown = (v, l) => l.neg ? (v ? "−" + fmtILS(v).replace("₪", "") : "0") : fmtILS(v).replace("₪", "");
+  const setGoal = async () => {
+    const r = prompt("יעד מכירות חודשי (₪, לפני מע\"מ). השאר ריק כדי לבטל:", goals.goalRevenue || "");
+    if (r === null) return;
+    const n = prompt("יעד רווח נקי חודשי (₪). השאר ריק כדי לבטל:", goals.goalNet || "");
+    if (n === null) return;
+    try { await getDb().collection("_meta").doc("reportSettings").set({ goalRevenue: Number(r) || 0, goalNet: Number(n) || 0, updatedAt: new Date().toISOString() }, { merge: true }); } catch (e) { alert("שמירת היעד נכשלה — נסה שוב"); }
+  };
+  const tableRows = () => lines.map(l => { const a = val(cur, l), b = val(prev, l), ch = pctChange(a, b); return [l.t, round2(l.neg ? -a : a), round2(l.neg ? -b : b), ch == null ? "" : round2(ch) + "%"]; });
+  const doExport = () => exportXlsx("רווח והפסד " + range.label + ".xlsx", [{ name: "רווח והפסד", rows: [["", range.label, prevRange.label, "שינוי"]].concat(tableRows(), [[], ["מע\"מ מכירות", round2(cur.vatSales)], ["מע\"מ הוצאות", round2(cur.vatExp)], ["מע\"מ לתשלום (הערכה)", round2(cur.vatSales - cur.vatExp)]]) }]);
+  const print = () => {
+    const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[ch]);
+    const w = window.open("", "_blank");
+    if (!w) return alert("הדפדפן חסם את חלון ההדפסה — אפשר חלונות קופצים לאתר");
+    w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>רווח והפסד ${esc(range.label)}</title><style>
+      body{font-family:Arial,sans-serif;margin:28px;color:#111}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 14px;color:#555;font-size:12px}
+      table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #ccc;padding:6px 8px;text-align:right}td.n,th.n{text-align:left;direction:ltr;white-space:nowrap}
+      tr.sub td{font-weight:bold;background:#f3f3f3}tr.tot td{font-weight:bold;border-top:2px solid #111;font-size:15px}@page{size:A4;margin:14mm}</style></head><body>
+      <h1>דוח רווח והפסד — ${esc(range.label)}</h1><p>לפני מע"מ · הכנסות לפי תעודות משלוח ממדף · הופק ${new Date().toLocaleDateString("he-IL")}${repFilterActive(filter) ? " · ההכנסות מסוננות, ההוצאות של כל העסק" : ""}</p>
+      <table><thead><tr><th></th><th class="n">${esc(range.label)}</th><th class="n">${esc(prevRange.label)}</th><th class="n">שינוי</th></tr></thead><tbody>
+      ${lines.map(l => { const a = val(cur, l), b = val(prev, l), ch = pctChange(a, b); return `<tr class="${l.total ? "tot" : l.sub ? "sub" : ""}"><td>${esc(l.t)}${l.pct ? " (" + cur[l.pct].toFixed(1) + "%)" : ""}</td><td class="n">${esc(shown(a, l))}</td><td class="n">${esc(shown(b, l))}</td><td class="n">${ch == null ? "" : (ch > 0 ? "+" : "") + ch.toFixed(0) + "%"}</td></tr>`; }).join("")}
+      </tbody></table>${cur.missing ? `<p style="margin-top:12px">* ב-${cur.missing} תעודות משלוח חסרה עלות, ולכן הרווח המוצג גבוה מהאמיתי.</p>` : ""}
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  };
+  const cell = { padding: "8px 10px", textAlign: "right", borderBottom: `1px solid ${colors.border}`, fontSize: 13.5 };
+  const num = { ...cell, textAlign: "left", direction: "ltr", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const th = { ...cell, fontWeight: 700, color: colors.textLight, fontSize: 12, background: colors.bg, whiteSpace: "nowrap" };
+  const stat = (label, value, sub, color) => h(Card, { style: { padding: 12, flex: "1 1 150px" } }, h("div", { style: { fontSize: 12, color: colors.textLight } }, label), h("div", { style: { fontSize: 21, fontWeight: 800, color: color || colors.text, fontVariantNumeric: "tabular-nums" } }, value), sub ? h("div", { style: { fontSize: 11.5, color: colors.textMuted } }, sub) : null);
+  const maxAbs = Math.max(1, ...months.map(m => Math.abs(m.p.net)));
+  const goalBar = (label, now, goal) => goal > 0 && h("div", { style: { flex: "1 1 220px", minWidth: 0 } },
+    h("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 4 } }, h("span", null, label), h("b", null, fmtILS(now) + " מתוך " + fmtILS(goal) + " · " + Math.round(now / goal * 100) + "%")),
+    h("div", { style: { height: 10, borderRadius: 5, background: colors.bg, overflow: "hidden" } }, h("div", { style: { height: "100%", width: Math.max(0, Math.min(100, now / goal * 100)) + "%", background: now >= goal ? colors.success : colors.primary, borderRadius: 5 } })));
+  return h("div", { style: { display: "flex", flexDirection: "column", gap: 14 } },
+    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 } },
+      h("div", null, h("h2", { style: { margin: 0, fontSize: 22, fontWeight: 700 } }, "רווח והפסד"),
+        h("p", { style: { margin: "4px 0 0", fontSize: 13, color: colors.textLight } }, "הכנסות ועלות המוצרים מתעודות המשלוח, ההוצאות מדף ההוצאות. הכל לפני מע\"מ.")),
+      h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+        goExpenses && h(Button, { variant: "outline", onClick: goExpenses }, "+ הוספת הוצאה"),
+        h(Button, { variant: "outline", onClick: doExport }, "⬇ אקסל"), h(Button, { onClick: print }, "🖨 הדפסה"))),
+    expenses.err && h("div", { style: { background: colors.dangerLight, color: "#b42318", padding: "10px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600 } }, expenses.err),
+    h("div", { id: "pnl-stats", style: { display: "flex", gap: 10, flexWrap: "wrap" } },
+      stat("הכנסות", fmtILS(cur.revenue), cur.n + " תעודות משלוח"),
+      stat("רווח גולמי", fmtILS(cur.gross), cur.revenue ? cur.grossPct.toFixed(1) + "% מההכנסות" : ""),
+      stat("הוצאות", fmtILS(cur.expenses), cur.cats.length ? cur.cats.length + " קטגוריות" : "לא הוזנו הוצאות בתקופה"),
+      stat("רווח נקי", fmtILS(cur.net), cur.revenue ? cur.netPct.toFixed(1) + "% מההכנסות" : "", cur.net >= 0 ? colors.successDark : colors.danger)),
+    cur.missing > 0 && h("div", { style: { background: colors.warningLight, padding: "8px 12px", borderRadius: 8, fontSize: 13 } }, `⚠ ב-${cur.missing} תעודות משלוח חסרה עלות — הרווח המוצג גבוה מהאמיתי. משלימים את העלויות בלשונית "רווחיות".`),
+    !cur.expenses && !expenses.loading && h("div", { style: { background: colors.warningLight, padding: "8px 12px", borderRadius: 8, fontSize: 13 } }, "⚠ לא הוזנו הוצאות לתקופה הזאת — הרווח הנקי שווה כרגע לרווח הגולמי."),
+    repFilterActive(filter) && h("div", { style: { background: colors.primaryLight, padding: "8px 12px", borderRadius: 8, fontSize: 13 } }, "ההכנסות והעלויות מסוננות לפי הבחירה למעלה. ההוצאות הן של כל העסק (אי אפשר לשייך אותן לחנות או ללקוח)."),
+    filter.mode === "month" && (goals.goalRevenue > 0 || goals.goalNet > 0) && h(Card, { style: { padding: 14 } }, h("div", { style: { display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" } }, goalBar("יעד מכירות", cur.revenue, goals.goalRevenue), goalBar("יעד רווח נקי", cur.net, goals.goalNet))),
+    h("div", { style: { display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 14, alignItems: "start" } },
+      h(Card, { style: { padding: 0, overflowX: "auto" } },
+        h("table", { id: "pnl-table", style: { width: "100%", borderCollapse: "collapse" } },
+          h("thead", null, h("tr", null, h("th", { style: th }), h("th", { style: { ...th, textAlign: "left" } }, range.label), h("th", { style: { ...th, textAlign: "left" } }, prevRange.label), h("th", { style: { ...th, textAlign: "left" } }, "שינוי"))),
+          h("tbody", null, lines.map((l, i) => {
+            const a = val(cur, l), b = val(prev, l), ch = pctChange(a, b);
+            if (!l.sub && !l.total && !a && !b) return null;
+            const good = l.good ? ch * l.good >= 0 : null;
+            const rs = l.total ? { fontWeight: 800, fontSize: 15, borderTop: `2px solid ${colors.text}`, borderBottom: "none" } : l.sub ? { fontWeight: 700, background: colors.bg } : {};
+            return h("tr", { key: i, "data-pnl": l.k || "cat" },
+              h("td", { style: { ...cell, ...rs, paddingRight: l.sub || l.total ? 10 : 26, color: l.sub || l.total ? colors.text : colors.textLight } }, l.t, l.pct && cur.revenue ? h("span", { style: { fontWeight: 400, color: colors.textMuted, fontSize: 12 } }, " · " + cur[l.pct].toFixed(1) + "%") : null),
+              h("td", { style: { ...num, ...rs, color: l.total ? (a >= 0 ? colors.successDark : colors.danger) : undefined } }, shown(a, l)),
+              h("td", { style: { ...num, ...rs, color: colors.textLight } }, shown(b, l)),
+              h("td", { style: { ...num, ...rs, color: ch == null || good == null ? colors.textMuted : good ? colors.successDark : colors.danger } }, ch == null ? "—" : (ch > 0 ? "+" : "") + ch.toFixed(0) + "%"));
+          })))),
+      h("div", { style: { display: "flex", flexDirection: "column", gap: 14, minWidth: 0 } },
+        h(Card, { style: { padding: 14 } },
+          h("div", { style: { fontWeight: 700, fontSize: 14, marginBottom: 10 } }, "רווח נקי לפי חודש (אלפי ₪)"),
+          h("div", { style: { display: "flex", alignItems: "flex-end", gap: 8, height: 130, borderBottom: `1px solid ${colors.border}` } }, months.map(m => h("div", { key: m.ym, title: ymLabel(m.ym) + ": " + fmtILS(m.p.net), style: { flex: 1, display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 3, height: "100%", minWidth: 0 } },
+            h("span", { style: { fontSize: 11, color: colors.textLight, fontVariantNumeric: "tabular-nums" } }, (m.p.net / 1000).toFixed(0)),
+            h("div", { style: { width: "100%", maxWidth: 40, height: Math.max(2, Math.abs(m.p.net) / maxAbs * 100) + "%", background: m.p.net >= 0 ? colors.primary : colors.danger, borderRadius: "5px 5px 0 0", opacity: m.ym === range.to.slice(0, 7) ? 1 : 0.55 } })))),
+          h("div", { style: { display: "flex", gap: 8, marginTop: 4 } }, months.map(m => h("span", { key: m.ym, style: { flex: 1, textAlign: "center", fontSize: 11, color: colors.textLight } }, HE_MONTHS[Number(m.ym.slice(5, 7)) - 1].slice(0, 3) + "׳")))),
+        h(Card, { style: { padding: 14, fontSize: 13 } },
+          h("div", { style: { fontWeight: 700, fontSize: 14, marginBottom: 8 } }, "מע\"מ בתקופה (הערכה)"),
+          [["מע\"מ מכירות", cur.vatSales], ["מע\"מ הוצאות וסחורה", -cur.vatExp], ["מע\"מ לתשלום", cur.vatSales - cur.vatExp]].map(([t, v], i) => h("div", { key: t, style: { display: "flex", justifyContent: "space-between", padding: "4px 0", fontWeight: i === 2 ? 700 : 400, borderTop: i === 2 ? `1px solid ${colors.border}` : "none" } }, h("span", null, t), h("span", { style: { fontVariantNumeric: "tabular-nums" } }, v < 0 ? "−" + fmtILS(-v) : fmtILS(v)))),
+          h("div", { style: { fontSize: 11.5, color: colors.textMuted, marginTop: 6 } }, "לפי מה שהוזן במערכת. לא מחליף את הדיווח של רואה החשבון.")),
+        h(Card, { style: { padding: 14, fontSize: 13 } },
+          h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } }, h("b", null, "יעד חודשי"), h(Button, { size: "sm", variant: "outline", onClick: setGoal }, goals.goalRevenue || goals.goalNet ? "שנה יעד" : "קבע יעד")),
+          h("div", { style: { color: colors.textLight, marginTop: 6 } }, goals.goalRevenue || goals.goalNet ? `מכירות: ${goals.goalRevenue ? fmtILS(goals.goalRevenue) : "—"} · רווח נקי: ${goals.goalNet ? fmtILS(goals.goalNet) : "—"}` : "אפשר לקבוע יעד מכירות ויעד רווח נקי לחודש, ולראות כאן את ההתקדמות.")))));
+};
+
+// ─── Detailed analysis: stores, models, installers, stage times, quotes, stock ───
+const REP_MODEL_NAMES = () => [...new Set(Object.keys(MODULAR_LAYOUTS).concat(["אוסטין", "אינדיאנה", "סאן דייגו", "אוהיו", "לוס אנג'לס", "בוסטון", "דנוור", "ממפיס", "מישיגן", "טולדו", "מיזורי", "קרוליינה", "מרילנד", "קליבלנד", "טנסי", "אילינוי", "פאלאס", "פאלס", "דאלאס", "לוגאנו"], CORNER_STOCK_MODELS))].sort((a, b) => b.length - a.length);
+const REP_MODEL_ALIAS = { "פאלס": "פאלאס", "דאלאס": "דאלס", "לוגאנו": "לוגנו" };
+const repNormQuote = t => normModular(t).replace(/['’׳`]/g, "'");
+function repModelOf(desc, names) {
+  const t = repNormQuote(desc);
+  const hit = names.find(n => t.includes(repNormQuote(n)));
+  return hit ? REP_MODEL_ALIAS[hit] || hit : "אחר / לא זוהה";
+}
+const daysBetween = (a, b) => a && b && /^\d{4}-\d{2}-\d{2}/.test(a) && /^\d{4}-\d{2}-\d{2}/.test(b) ? Math.round((new Date(b.slice(0, 10) + "T12:00:00") - new Date(a.slice(0, 10) + "T12:00:00")) / 864e5) : null;
+const AnalysisReport = ({ allRows, filter, range, prevRange, setFilter, workOrders, installers, serviceCalls }) => {
+  const h = React.createElement;
+  const [stock, setStock] = useState({ items: [], containers: [], moves: null });
+  useEffect(() => {
+    const db = getDb();
+    if (!db) return;
+    const since = new Date(Date.now() - 90 * 864e5).toISOString();
+    const u1 = db.collection("stockItems").onSnapshot(s => setStock(p => ({ ...p, items: s.docs.map(d => d.data()) })), e => console.warn("stockItems", e));
+    const u2 = db.collection("containers").onSnapshot(s => setStock(p => ({ ...p, containers: s.docs.map(d => d.data()) })), e => console.warn("containers", e));
+    const u3 = db.collection("stockMoves").where("at", ">=", since).onSnapshot(s => setStock(p => ({ ...p, moves: s.docs.map(d => d.data()) })), e => { console.warn("stockMoves", e); setStock(p => ({ ...p, moves: [] })); });
+    return () => { u1(); u2(); u3(); };
+  }, []);
+  const rows = useMemo(() => allRows.filter(r => rowMatches(r, filter, range)), [allRows, filter, range]);
+  const prevRows = useMemo(() => allRows.filter(r => rowMatches(r, filter, prevRange)), [allRows, filter, prevRange]);
+  const inRange = d => !!d && d.slice(0, 10) >= range.from && d.slice(0, 10) <= range.to;
+  // 1. stores
+  const stores = useMemo(() => {
+    const m = {};
+    rows.forEach(r => { const k = r.store || "ללא חנות"; const a = m[k] = m[k] || { name: k, n: 0, sales: 0, fullSales: 0, profit: 0, prev: 0 }; a.n++; a.sales += r.price; if (!r.missing) { a.fullSales += r.price; a.profit += r.profit; } });
+    prevRows.forEach(r => { const k = r.store || "ללא חנות"; if (m[k]) m[k].prev += r.price; });
+    return Object.values(m).sort((a, b) => b.sales - a.sales);
+  }, [rows, prevRows]);
+  const sleeping = useMemo(() => {
+    const today = todayISO(), d45 = isoOfDate(new Date(Date.now() - 45 * 864e5)), d180 = isoOfDate(new Date(Date.now() - 180 * 864e5)), last = {};
+    allRows.forEach(r => { if (r.store && r.date <= today && (!last[r.store] || r.date > last[r.store])) last[r.store] = r.date; });
+    return Object.entries(last).filter(([, d]) => d < d45 && d >= d180).sort((a, b) => a[1].localeCompare(b[1])).map(([name, d]) => ({ name, last: d }));
+  }, [allRows]);
+  // 2. product kinds and models
+  const kinds = useMemo(() => Object.entries(REP_KINDS).map(([k, t]) => { const rs = rows.filter(r => r.kind === k), full = rs.filter(r => !r.missing), fs = full.reduce((s, r) => s + r.price, 0); return { k, t, n: rs.length, sales: rs.reduce((s, r) => s + r.price, 0), pct: fs ? full.reduce((s, r) => s + r.profit, 0) / fs * 100 : null }; }).filter(x => x.n), [rows]);
+  const models = useMemo(() => {
+    const names = REP_MODEL_NAMES(), m = {};
+    rows.forEach(r => (r.d.lines || []).forEach(l => { const q = Number(l.qty) || 0, p = Number(l.price) || 0; if (q <= 0 || p <= 0) return; const k = repModelOf(l.desc, names); const a = m[k] = m[k] || { name: k, qty: 0, sales: 0 }; a.qty += q; a.sales += q * p; }));
+    return Object.values(m).sort((a, b) => b.sales - a.sales);
+  }, [rows]);
+  // 3. installers
+  const inst = useMemo(() => (installers || []).map(i => {
+    const mine = workOrders.filter(w => w.installerId === i.id);
+    const installs = mine.filter(w => w.status === "completed" && inRange(w.completedDate) && !w.adminCompleted).length;
+    const measures = mine.filter(w => inRange(w.measurementDate) && currentMeasurement(w)).length;
+    const service = (serviceCalls || []).filter(s => s.assignedInstallerId === i.id && inRange(s.completedDate || s.createdDate)).length;
+    const rework = mine.filter(w => w.glassRework && inRange(w.glassRework.at)).length;
+    return { name: i.name, installs, measures, service, rework };
+  }).filter(x => x.installs || x.measures || x.service || x.rework).sort((a, b) => b.installs + b.measures - a.installs - a.measures), [installers, workOrders, serviceCalls, range]);
+  // 4. how long every stage takes (custom jobs that finished the stage inside the period)
+  const stages = useMemo(() => [["הזמנה ← מדידה", "createdDate", "measurementDate", w => !!currentMeasurement(w)], ["מדידה ← אישור מדידה", "measurementDate", "measurementConfirmedDate", w => !!currentMeasurement(w)], ["אישור ← זכוכית מוכנה", "measurementConfirmedDate", "glassReadyDate"], ["מוכן ← הותקן", "glassReadyDate", "completedDate"], ["סה\"כ: הזמנה ← הותקן", "createdDate", "completedDate"]].map(([t, a, b, ok]) => {
+    const ds = workOrders.filter(w => w.productType === "custom" && inRange(w[b]) && (!ok || ok(w)) && !(b === "completedDate" && w.adminCompleted)).map(w => daysBetween(w[a], w[b])).filter(d => d != null && d >= 0 && d < 200);
+    return { t, n: ds.length, avg: ds.length ? ds.reduce((s, d) => s + d, 0) / ds.length : null };
+  }), [workOrders, range]);
+  const maxStage = Math.max(1, ...stages.slice(0, 4).map(s => s.avg || 0));
+  // 5. quotes
+  const quotes = useMemo(() => {
+    const q = workOrders.filter(w => w.madafQuote && w.quoteStatus), day = w => String(w.madafQuote.sentDate || w.madafQuote.date || "").slice(0, 10);
+    const sent = q.filter(w => inRange(madafDate(day(w).replace(/-/g, "")) || day(w)));
+    const approved = sent.filter(w => w.quoteStatus === "approved" || hasMadafDelivery(w)).length, rejected = sent.filter(w => w.quoteStatus === "rejected").length;
+    const pendingOld = q.filter(w => w.quoteStatus === "pending" && (daysBetween(madafDate(day(w).replace(/-/g, "")) || day(w), todayISO()) || 0) > 7).length;
+    return { sent: sent.length, approved, rejected, pending: q.filter(w => w.quoteStatus === "pending").length, pendingOld };
+  }, [workOrders, range]);
+  // 6. stock
+  const stockInfo = useMemo(() => {
+    const avg = containerAverages(stock.containers).byItem, moved = new Set((stock.moves || []).map(m => m.itemId));
+    let value = 0, unpriced = 0;
+    const withStock = stock.items.filter(i => (Number(i.stock) || 0) > 0);
+    withStock.forEach(i => { const a = avg[i.id], u = a ? a.stockQty ? a.stockAvg : a.avg : Number(i.basePrice) || null; if (u == null) unpriced++; else value += u * Number(i.stock); });
+    const idle = stock.moves ? withStock.filter(i => !moved.has(i.id)).sort((a, b) => (Number(b.stock) || 0) - (Number(a.stock) || 0)) : [];
+    const low = stock.moves ? stock.items.filter(i => moved.has(i.id) && (Number(i.stock) || 0) <= 1).sort((a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0)) : [];
+    return { value, unpriced, idle, low, count: withStock.length };
+  }, [stock]);
+  const [more, setMore] = useState({});
+  const cell = { padding: "7px 8px", textAlign: "right", borderBottom: `1px solid ${colors.border}`, fontSize: 13 };
+  const num = { ...cell, textAlign: "left", direction: "ltr", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const th = { ...cell, fontWeight: 700, color: colors.textLight, fontSize: 12, background: colors.bg, whiteSpace: "nowrap" };
+  const thn = { ...th, textAlign: "left" };
+  const box = (id, title, sub, body) => h("div", { key: id, "data-an": id, style: { minWidth: 0 } }, h(Card, { style: { padding: 0, overflowX: "auto" } }, h("div", { style: { padding: "11px 12px 8px" } }, h("b", { style: { fontSize: 14.5 } }, title), sub ? h("div", { style: { fontSize: 12, color: colors.textMuted, marginTop: 2 } }, sub) : null), body));
+  const empty = t => h("div", { style: { padding: "2px 12px 14px", fontSize: 12.5, color: colors.textMuted } }, t);
+  const mini = (label, value, sub, color) => h("div", { style: { flex: "1 1 110px", border: `1px solid ${colors.border}`, borderRadius: 10, padding: "8px 10px" } }, h("div", { style: { fontSize: 11.5, color: colors.textLight, fontWeight: 700 } }, label), h("div", { style: { fontSize: 19, fontWeight: 800, color: color || colors.text, fontVariantNumeric: "tabular-nums" } }, value), sub ? h("div", { style: { fontSize: 11.5, color: colors.textMuted } }, sub) : null);
+  const chg = (a, b) => { const c = pctChange(a, b); return h("td", { style: { ...num, color: c == null ? colors.textMuted : c >= 0 ? colors.successDark : colors.danger } }, c == null ? "חדש" : (c > 0 ? "+" : "") + c.toFixed(0) + "%"); };
+  const cut = (id, list, n) => more[id] ? list : list.slice(0, n);
+  const moreBtn = (id, list, n) => list.length > n && h("div", { style: { padding: "8px 12px" } }, h("button", { onClick: () => setMore(p => ({ ...p, [id]: !p[id] })), style: { background: "none", border: "none", color: colors.primary, cursor: "pointer", fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline", padding: 0 } }, more[id] ? "הצג פחות" : `הצג את כל ה-${list.length}`));
+  const doExport = () => exportXlsx("ניתוח " + range.label + ".xlsx", [
+    { name: "חנויות", rows: [["חנות", "תעודות", "מכירות לפני מע\"מ", "% רווח", "תקופה קודמת"]].concat(stores.map(s => [s.name, s.n, round2(s.sales), s.fullSales ? round2(s.profit / s.fullSales * 100) : "", round2(s.prev)])) },
+    { name: "דגמים", rows: [["דגם", "יחידות", "מכירות לפני מע\"מ"]].concat(models.map(m => [m.name, m.qty, round2(m.sales)])) },
+    { name: "סוג מוצר", rows: [["סוג", "תעודות", "מכירות", "% רווח"]].concat(kinds.map(k => [k.t, k.n, round2(k.sales), k.pct == null ? "" : round2(k.pct)])) },
+    { name: "מתקינים", rows: [["מתקין", "התקנות", "מדידות", "קריאות שירות", "ייצור חוזר"]].concat(inst.map(i => [i.name, i.installs, i.measures, i.service, i.rework])) },
+    { name: "זמני שלבים", rows: [["שלב", "ממוצע ימים", "עבודות"]].concat(stages.map(s => [s.t, s.avg == null ? "" : round2(s.avg), s.n])) }]);
+  return h("div", { style: { display: "flex", flexDirection: "column", gap: 14 } },
+    h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 } },
+      h("div", null, h("h2", { style: { margin: 0, fontSize: 22, fontWeight: 700 } }, "ניתוח מפורט"),
+        h("p", { style: { margin: "4px 0 0", fontSize: 13, color: colors.textLight } }, "חנויות, דגמים, מתקינים, זמני שלבים, הצעות מחיר ומלאי. מחירים לפני מע\"מ.")),
+      h(Button, { variant: "outline", onClick: doExport }, "⬇ אקסל")),
+    h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 14, alignItems: "start" } },
+      box("stores", "חנויות", "לחיצה על חנות מסננת את כל הדוחות לפיה.", h("div", null,
+        stores.length === 0 ? empty("אין תעודות משלוח בתקופה ובסינון שנבחרו.") : h("table", { style: { width: "100%", borderCollapse: "collapse" } },
+          h("thead", null, h("tr", null, h("th", { style: th }, "חנות"), h("th", { style: thn }, "תעודות"), h("th", { style: thn }, "מכירות"), h("th", { style: thn }, "% רווח"), h("th", { style: thn }, "מול " + prevRange.label))),
+          h("tbody", null, cut("stores", stores, 12).map(s => h("tr", { key: s.name, style: { cursor: "pointer" }, title: "סנן לפי החנות", onClick: () => s.name !== "ללא חנות" && setFilter(p => ({ ...p, stores: [s.name] })) },
+            h("td", { style: { ...cell, fontWeight: 600, color: colors.primary } }, s.name), h("td", { style: num }, s.n), h("td", { style: num }, fmtILS(s.sales)), h("td", { style: num }, s.fullSales ? (s.profit / s.fullSales * 100).toFixed(0) + "%" : "—"), chg(s.sales, s.prev))))),
+        moreBtn("stores", stores, 12),
+        sleeping.length > 0 && h("div", { id: "an-sleeping", style: { margin: "4px 12px 12px", padding: "8px 10px", background: colors.dangerLight, borderRadius: 8, fontSize: 12.5 } },
+          h("b", { style: { color: "#b42318" } }, `${sleeping.length} חנויות לא הזמינו כבר 45 יום ומעלה: `), cut("sleep", sleeping, 8).map(s => `${s.name} (${fmtDay(s.last)})`).join(" · "), sleeping.length > 8 && !more.sleep ? h("span", { style: { color: colors.primary, cursor: "pointer", textDecoration: "underline" }, onClick: () => setMore(p => ({ ...p, sleep: true })) }, " ועוד " + (sleeping.length - 8)) : null))),
+      box("models", "דגמים וסוג מוצר", "לפי שורות תעודות המשלוח. אחוז הרווח רק מתעודות עם עלות מלאה.", h("div", null,
+        kinds.length > 0 && h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", padding: "0 12px 10px" } }, kinds.map(k => mini(k.t, fmtILS(k.sales), k.n + " תעודות" + (k.pct == null ? "" : " · רווח " + k.pct.toFixed(0) + "%")))),
+        models.length === 0 ? empty("אין שורות מוצר בתקופה שנבחרה.") : h("table", { style: { width: "100%", borderCollapse: "collapse" } },
+          h("thead", null, h("tr", null, h("th", { style: th }, "דגם"), h("th", { style: thn }, "יח׳"), h("th", { style: thn }, "מכירות"))),
+          h("tbody", null, cut("models", models, 12).map(m => h("tr", { key: m.name }, h("td", { style: { ...cell, fontWeight: 600 } }, m.name), h("td", { style: num }, fmtQty(m.qty)), h("td", { style: num }, fmtILS(m.sales)))))),
+        moreBtn("models", models, 12))),
+      box("installers", "מתקינים", "לפי מה שדווח באפליקציה בתקופה. עבודות שהמנהל סימן כבוצעו לא נספרות.",
+        inst.length === 0 ? empty("אין פעילות מתקינים שדווחה באפליקציה בתקופה הזאת.") : h("table", { style: { width: "100%", borderCollapse: "collapse" } },
+          h("thead", null, h("tr", null, h("th", { style: th }, "מתקין"), h("th", { style: thn }, "התקנות"), h("th", { style: thn }, "מדידות"), h("th", { style: thn }, "קריאות שירות"), h("th", { style: thn }, "ייצור חוזר"))),
+          h("tbody", null, inst.map(i => h("tr", { key: i.name }, h("td", { style: { ...cell, fontWeight: 600 } }, i.name), h("td", { style: num }, i.installs), h("td", { style: num }, i.measures),
+            h("td", { style: { ...num, color: i.installs && i.service / i.installs > 0.1 ? colors.danger : colors.text } }, i.service + (i.installs && i.service ? " (" + Math.round(i.service / i.installs * 100) + "%)" : "")), h("td", { style: { ...num, color: i.rework ? colors.danger : colors.text } }, i.rework)))))),
+      box("stages", "כמה ימים לוקח כל שלב", "ממוצע בעבודות לפי מידה שסיימו את השלב בתקופה.", h("div", { style: { padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 } },
+        stages.every(s => s.avg == null) ? h("div", { style: { fontSize: 12.5, color: colors.textMuted } }, "אין עדיין מספיק תאריכים שדווחו באפליקציה בתקופה הזאת.") : stages.map((s, i) => h("div", { key: s.t, style: { display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: i === 4 ? 700 : 400, borderTop: i === 4 ? `1px solid ${colors.border}` : "none", paddingTop: i === 4 ? 8 : 0 } },
+          h("span", { style: { width: 150, flex: "none" } }, s.t),
+          i < 4 ? h("div", { style: { flex: 1, height: 12, background: colors.bg, borderRadius: 6, overflow: "hidden" } }, h("div", { style: { height: "100%", width: (s.avg || 0) / maxStage * 100 + "%", background: colors.primary, borderRadius: 6 } })) : h("div", { style: { flex: 1 } }),
+          h("b", { style: { width: 96, flex: "none", textAlign: "left", fontVariantNumeric: "tabular-nums" } }, s.avg == null ? "—" : s.avg.toFixed(1) + " ימים"), h("span", { style: { width: 62, flex: "none", fontSize: 11.5, color: colors.textMuted } }, s.n ? s.n + " עבודות" : ""))))),
+      box("quotes", "הצעות מחיר", "הצעות ממדף שנשלחו בתקופה.", h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", padding: "0 12px 12px" } },
+        mini("נשלחו בתקופה", quotes.sent), mini("אושרו", quotes.approved, quotes.sent ? Math.round(quotes.approved / quotes.sent * 100) + "% מההצעות" : "", colors.successDark), mini("נדחו", quotes.rejected), mini("ממתינות עכשיו", quotes.pending, quotes.pendingOld ? quotes.pendingOld + " מעל 7 ימים" : "", quotes.pendingOld ? colors.danger : undefined))),
+      box("stock", "מלאי (מצב נוכחי)", "לא תלוי בתקופה שנבחרה. שווי לפי מחירי המכולות.", h("div", null,
+        h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", padding: "0 12px 10px" } },
+          mini("שווי המלאי", fmtILS(Math.round(stockInfo.value)), stockInfo.count + " פריטים במלאי" + (stockInfo.unpriced ? " · " + stockInfo.unpriced + " בלי מחיר" : "")),
+          mini("לא זזו 90 יום", stock.moves ? stockInfo.idle.length : "…", "פריטים", stockInfo.idle.length ? colors.warning : undefined), mini("עומדים להיגמר", stock.moves ? stockInfo.low.length : "…", "נמכרו לאחרונה, נשארה יחידה או פחות", stockInfo.low.length ? colors.danger : undefined)),
+        stockInfo.low.length > 0 && h("div", { style: { padding: "0 12px 10px", fontSize: 12.5 } }, h("b", null, "עומדים להיגמר: "), cut("low", stockInfo.low, 8).map(i => `${i.name}${i.finish ? " · " + i.finish : ""} (${fmtQty(i.stock)})`).join(" | ")),
+        stockInfo.idle.length > 0 && h("div", { style: { padding: "0 12px 12px", fontSize: 12.5, color: colors.textLight } }, h("b", null, "לא זזו: "), cut("idle", stockInfo.idle, 8).map(i => `${i.name}${i.finish ? " · " + i.finish : ""} (${fmtQty(i.stock)})`).join(" | "), stockInfo.idle.length > 8 && !more.idle ? h("span", { style: { color: colors.primary, cursor: "pointer", textDecoration: "underline" }, onClick: () => setMore(p => ({ ...p, idle: true })) }, " ועוד " + (stockInfo.idle.length - 8)) : null)))));
+};
+
+const ReportsPage = props => {
+  const h = React.createElement;
+  const [tab, setTab] = useState("profit");
+  const [filter, setFilter] = useState(repDefaultFilter);
+  const data = useDeliveryData(props.workOrders);
+  const expenses = useExpenses();
+  const range = useMemo(() => repRange(filter), [filter]);
+  const prevRange = useMemo(() => repPrevRange(filter), [filter]);
+  const allRows = useMemo(() => buildDeliveryRows(data.jobs, data.costs, data.partMap, props.installers), [data.jobs, data.costs, data.partMap, props.installers]);
+  const tabs = [["profit", "רווחיות"], ["pnl", "רווח והפסד"], ["analysis", "ניתוח מפורט"], ["overview", "ביצועים"]];
+  return h("div", null,
+    h("div", { "data-rep": "tabs", style: { display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" } }, tabs.map(([k, t]) => h(Button, { key: k, size: "sm", variant: tab === k ? "primary" : "outline", onClick: () => setTab(k) }, t))),
+    tab !== "overview" && h(ReportFilterBar, { filter, setFilter, installers: props.installers, range }),
+    tab === "profit" ? h(ProfitReport, { ...props, data, filter, range })
+      : tab === "pnl" ? h(PnlReport, { allRows, expenses, filter, range, prevRange, goExpenses: props.goExpenses })
+      : tab === "analysis" ? h(AnalysisReport, { allRows, filter, range, prevRange, setFilter, workOrders: props.workOrders, installers: props.installers, serviceCalls: props.serviceCalls })
+      : h(ReportsOverview, props));
 };
 const ReportsOverview = ({
   workOrders,
@@ -15820,6 +16527,10 @@ function App() {
     label: "דוחות",
     icon: Icons.reports
   }, {
+    key: "expenses",
+    label: "הוצאות",
+    icon: Icons.reports
+  }, {
     key: "accounts",
     label: "ניהול חשבונות",
     icon: Icons.accounts
@@ -15984,8 +16695,11 @@ function App() {
           setWorkOrders: setWorkOrders,
           installers: installers,
           accounts: accounts,
-          serviceCalls: serviceCalls
+          serviceCalls: serviceCalls,
+          goExpenses: () => setPage("expenses")
         });
+      case "expenses":
+        return isAdmin ? /*#__PURE__*/React.createElement(ExpensesPage, { currentUser: currentUser }) : null;
       case "accounts":
         return /*#__PURE__*/React.createElement(AccountsPage, {
           accounts: accounts,
